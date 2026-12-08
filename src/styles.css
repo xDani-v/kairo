@@ -44,7 +44,42 @@ button:hover { background: var(--border); }
 .menu li { padding: 6px 10px; border-radius: 4px; cursor: pointer; }
 .menu li:hover { background: var(--border); }
 .content { position: relative; flex: 1; min-height: 0; }
+.tab-body { position: absolute; inset: 0; }
+.pane { position: relative; flex: 1; min-width: 0; min-height: 0; border: 1px solid transparent; }
+.tab-body > .pane + .pane { border-left-color: var(--border); }
+.pane.focused:not(:only-child) { border-color: #3a3a44; }
 .terminal-host { position: absolute; inset: 0; padding: 6px 0 0 8px; }
+.spacer { flex: 1; }
+.search {
+  position: absolute; top: 6px; right: 14px; z-index: 5; display: flex; gap: 2px; padding: 4px;
+  background: var(--bg-tab); border: 1px solid var(--border); border-radius: 6px;
+}
+input, select {
+  background: var(--bg); color: var(--fg); font: inherit;
+  border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; outline: none;
+}
+input:focus, select:focus { border-color: #4a4a58; }
+.overlay {
+  position: fixed; inset: 0; z-index: 20; display: flex;
+  align-items: center; justify-content: center; background: rgba(0,0,0,.45);
+}
+.overlay.top { align-items: flex-start; padding-top: 80px; }
+.dialog {
+  width: 420px; max-width: 90vw; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--bg-bar); border: 1px solid var(--border); border-radius: 8px;
+}
+.dialog h2 { margin: 0; font-size: 14px; }
+.dialog label { display: flex; flex-direction: column; gap: 4px; color: var(--fg-dim); }
+.dialog label.check { flex-direction: row; align-items: center; gap: 8px; }
+.hint { margin: 0; color: var(--fg-dim); font-size: 12px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+.actions button { background: var(--bg-tab); padding: 4px 12px; }
+.palette { width: 520px; padding: 8px; }
+.palette ul { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.palette li { display: flex; justify-content: space-between; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+.palette li.sel, .palette li:hover { background: var(--bg-tab); }
+.palette li.none { color: var(--fg-dim); cursor: default; }
+kbd { color: var(--fg-dim); font: inherit; font-size: 11px; }
 .empty {
   height: 100%; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 16px; color: var(--fg-dim);

@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import {
@@ -11,37 +12,50 @@ import {
   writeSession,
   type ShellKind,
 } from "../lib/pty";
-
-const FONT = "'JetBrains Mono', Consolas, monospace";
+import { fontStack, type Settings } from "../lib/settings";
 
 interface Props {
   shell: ShellKind;
-  active: boolean;
+  settings: Settings;
+  visible: boolean; // la pestaña está a la vista
+  focused: boolean; // es el panel activo de la pestaña
+  onFocus: () => void;
 }
 
-export function TerminalView({ shell, active }: Props) {
+export function TerminalView({ shell, settings, visible, focused, onFocus }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
+  const searchRef = useRef<SearchAddon | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     const el = host.current!;
+    const s = settingsRef.current;
     let disposed = false;
     let sessionId: number | null = null;
     let unlistenExit: (() => void) | null = null;
 
     const term = new Terminal({
-      fontFamily: FONT,
-      fontSize: 14,
-      cursorBlink: true,
+      fontFamily: fontStack(s),
+      fontSize: s.fontSize,
+      cursorStyle: s.cursorStyle,
+      cursorBlink: s.cursorBlink,
       scrollback: 5000,
       allowProposedApi: true,
       theme: { background: "#0b0b0d", foreground: "#e6e6e9", cursor: "#e6e6e9" },
     });
     const fit = new FitAddon();
+    const search = new SearchAddon();
     term.loadAddon(fit);
+    term.loadAddon(search);
     termRef.current = term;
     fitRef.current = fit;
+    searchRef.current = search;
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown" || !e.ctrlKey || !e.shiftKey) return true;
@@ -54,6 +68,10 @@ export function TerminalView({ shell, active }: Props) {
         void navigator.clipboard.readText().then((t) => term.paste(t));
         return false;
       }
+      if (e.code === "KeyF") {
+        setSearchOpen(true);
+        return false;
+      }
       return true;
     });
 
@@ -63,19 +81,20 @@ export function TerminalView({ shell, active }: Props) {
 
     (async () => {
       // La fuente debe estar cargada antes de medir las celdas.
-      await document.fonts.load(`14px ${FONT}`).catch(() => undefined);
+      await document.fonts.load(`${s.fontSize}px ${fontStack(s)}`).catch(() => undefined);
       if (disposed) return;
       term.open(el);
       try {
         term.loadAddon(new WebglAddon());
       } catch {
-        /* sin WebGL: renderizador DOM/canvas por defecto */
+        /* sin WebGL: renderizador por defecto */
       }
       fit.fit();
 
       try {
         const id = await spawnSession({
           shell,
+          cwd: settingsRef.current.startDir || undefined,
           cols: term.cols,
           rows: term.rows,
           onData: (bytes) => term.write(bytes),
@@ -90,7 +109,9 @@ export function TerminalView({ shell, active }: Props) {
         void resizeSession(id, term.cols, term.rows);
         const unlisten = await onSessionExit((exitId, code) => {
           if (exitId === id) {
-            term.write(`\r\n\x1b[2m[Proceso finalizado${code === null ? "" : ` con código ${code}`}]\x1b[0m\r\n`);
+            term.write(
+              `\r\n\x1b[2m[Proceso finalizado${code === null ? "" : ` con código ${code}`}]\x1b[0m\r\n`,
+            );
           }
         });
         if (disposed) unlisten();
@@ -110,14 +131,66 @@ export function TerminalView({ shell, active }: Props) {
     };
   }, [shell]);
 
-  // Al volver a mostrar la pestaña: reajustar tamaño y devolver el foco.
+  // Aplicar cambios de configuración a terminales abiertas.
   useEffect(() => {
-    if (!active) return;
+    const term = termRef.current;
+    if (!term) return;
+    term.options.fontFamily = fontStack(settings);
+    term.options.fontSize = settings.fontSize;
+    term.options.cursorStyle = settings.cursorStyle;
+    term.options.cursorBlink = settings.cursorBlink;
+    fitRef.current?.fit();
+  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink]);
+
+  // Al mostrar la pestaña o enfocar el panel: reajustar y dar foco.
+  useEffect(() => {
+    if (!visible || !focused) return;
     requestAnimationFrame(() => {
       fitRef.current?.fit();
-      termRef.current?.focus();
+      if (!searchOpen) termRef.current?.focus();
     });
-  }, [active]);
+  }, [visible, focused]);
 
-  return <div ref={host} className="terminal-host" style={{ display: active ? "block" : "none" }} />;
+  // Acción "Buscar" de la Command Palette: solo responde el panel activo.
+  useEffect(() => {
+    if (!visible || !focused) return;
+    const open = () => setSearchOpen(true);
+    window.addEventListener("kairo:find", open);
+    return () => window.removeEventListener("kairo:find", open);
+  }, [visible, focused]);
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    searchRef.current?.clearDecorations();
+    termRef.current?.focus();
+  };
+
+  return (
+    <div className={`pane ${focused ? "focused" : ""}`} onMouseDown={onFocus}>
+      <div ref={host} className="terminal-host" />
+      {searchOpen && (
+        <div className="search">
+          <input
+            autoFocus
+            placeholder="Buscar"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              searchRef.current?.findNext(e.target.value, { incremental: true });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") closeSearch();
+              else if (e.key === "Enter") {
+                if (e.shiftKey) searchRef.current?.findPrevious(query);
+                else searchRef.current?.findNext(query);
+              }
+            }}
+          />
+          <button title="Anterior (Shift+Enter)" onClick={() => searchRef.current?.findPrevious(query)}>↑</button>
+          <button title="Siguiente (Enter)" onClick={() => searchRef.current?.findNext(query)}>↓</button>
+          <button title="Cerrar (Esc)" onClick={closeSearch}>×</button>
+        </div>
+      )}
+    </div>
+  );
 }

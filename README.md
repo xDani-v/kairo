@@ -4,10 +4,22 @@ Terminal moderna y liviana para Windows. Tauri 2 (Rust) + React/TypeScript + xte
 
 Requisitos completos: [instrucciones.md](instrucciones.md).
 
-## Estado (Etapa 1)
+## Estado (Etapa 2)
 
-Implementado: pestañas, PowerShell / CMD / WSL sobre ConPTY, colores ANSI/Unicode, copiar (Ctrl+Shift+C) y pegar (Ctrl+Shift+V), cierre de sesiones, JetBrains Mono, logo e iconos.
-Pendiente: paneles divididos, búsqueda, historial, Command Palette, configuración, **Custom Commands**, almacenamiento SQLite, pruebas de rendimiento.
+Implementado: pestañas, PowerShell / CMD / WSL sobre ConPTY, colores ANSI/Unicode, paneles divididos, búsqueda en la salida, Command Palette, configuración (fuente, tamaño, cursor, directorio inicial; se guarda en `localStorage`), copiar/pegar, JetBrains Mono, logo e iconos.
+Pendiente: **Custom Commands**, almacenamiento SQLite, historial, atajos personalizables, barra lateral, indicadores de directorio/estado, pruebas de rendimiento.
+
+| Atajo | Acción |
+|---|---|
+| Ctrl+Shift+T | Nueva pestaña (PowerShell) |
+| Ctrl+Shift+D / E | Dividir a la derecha / hacia abajo |
+| Ctrl+Shift+W | Cerrar panel (o pestaña si es el último) |
+| Ctrl+Shift+F | Buscar en la salida |
+| Ctrl+Shift+C / V | Copiar / pegar |
+| Ctrl+Shift+P | Command Palette |
+| Ctrl+Shift+, | Configuración |
+
+Los paneles usan disposición plana (todos en una misma dirección por pestaña), sin árbol anidado.
 
 > Todavía **no se ha ejecutado ninguna compilación** del código Rust. El primer run de GitHub Actions es la verificación real.
 
