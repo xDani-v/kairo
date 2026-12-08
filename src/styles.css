@@ -1,0 +1,52 @@
+:root {
+  --bg: #0b0b0d;
+  --bg-bar: #121215;
+  --bg-tab: #1a1a1f;
+  --border: #25252b;
+  --fg: #e6e6e9;
+  --fg-dim: #8a8a94;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 13px;
+  overflow: hidden;
+}
+.app { display: flex; flex-direction: column; height: 100%; }
+.tabbar {
+  display: flex; align-items: center; gap: 8px;
+  height: 36px; padding: 0 8px;
+  background: var(--bg-bar); border-bottom: 1px solid var(--border);
+}
+.brand { width: 18px; height: 18px; border-radius: 4px; }
+.tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.tab {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 8px 4px 12px; border-radius: 6px;
+  color: var(--fg-dim); cursor: pointer; white-space: nowrap;
+}
+.tab:hover { background: var(--bg-tab); }
+.tab.active { background: var(--bg-tab); color: var(--fg); }
+button {
+  background: none; border: 0; color: inherit; font: inherit;
+  cursor: pointer; border-radius: 4px; padding: 0 6px; line-height: 20px;
+}
+button:hover { background: var(--border); }
+.new-tab { position: relative; }
+.menu {
+  position: absolute; top: 28px; left: 0; z-index: 10; margin: 0; padding: 4px;
+  list-style: none; min-width: 130px;
+  background: var(--bg-tab); border: 1px solid var(--border); border-radius: 6px;
+}
+.menu li { padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+.menu li:hover { background: var(--border); }
+.content { position: relative; flex: 1; min-height: 0; }
+.terminal-host { position: absolute; inset: 0; padding: 6px 0 0 8px; }
+.empty {
+  height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 16px; color: var(--fg-dim);
+}
+.empty img { width: 72px; height: 72px; border-radius: 16px; }
