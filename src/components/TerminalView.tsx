@@ -16,13 +16,15 @@ import { fontStack, type Settings } from "../lib/settings";
 
 interface Props {
   shell: ShellKind;
+  cwd?: string;
+  initialInput?: string;
   settings: Settings;
   visible: boolean; // la pestaña está a la vista
   focused: boolean; // es el panel activo de la pestaña
   onFocus: () => void;
 }
 
-export function TerminalView({ shell, settings, visible, focused, onFocus }: Props) {
+export function TerminalView({ shell, cwd, initialInput, settings, visible, focused, onFocus }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -94,7 +96,7 @@ export function TerminalView({ shell, settings, visible, focused, onFocus }: Pro
       try {
         const id = await spawnSession({
           shell,
-          cwd: settingsRef.current.startDir || undefined,
+          cwd: cwd || settingsRef.current.startDir || undefined,
           cols: term.cols,
           rows: term.rows,
           onData: (bytes) => term.write(bytes),
@@ -107,6 +109,7 @@ export function TerminalView({ shell, settings, visible, focused, onFocus }: Pro
         term.onData((d) => void writeSession(id, d).catch(() => undefined));
         term.onResize(({ cols, rows }) => void resizeSession(id, cols, rows));
         void resizeSession(id, term.cols, term.rows);
+        if (initialInput) void writeSession(id, initialInput + "\r").catch(() => undefined);
         const unlisten = await onSessionExit((exitId, code) => {
           if (exitId === id) {
             term.write(

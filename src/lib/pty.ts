@@ -12,6 +12,7 @@ export const SHELLS: { kind: ShellKind; label: string }[] = [
 export function spawnSession(opts: {
   shell: ShellKind;
   cwd?: string;
+  command?: string; // si se indica, el shell ejecuta el texto y termina
   cols: number;
   rows: number;
   onData: (bytes: Uint8Array) => void;
@@ -21,6 +22,7 @@ export function spawnSession(opts: {
   return invoke<number>("spawn_session", {
     shell: opts.shell,
     cwd: opts.cwd ?? null,
+    command: opts.command ?? null,
     cols: opts.cols,
     rows: opts.rows,
     onData: channel,
@@ -41,4 +43,40 @@ export function onSessionExit(
   return listen<{ id: number; code: number | null }>("pty-exit", (e) =>
     cb(e.payload.id, e.payload.code),
   );
+}
+
+/** Ejecuta un comando en un ConPTY sin interfaz y entrega su salida y código de salida. */
+export async function runHeadless(opts: {
+  shell: ShellKind;
+  cwd?: string;
+  command: string;
+  onOutput: (text: string) => void;
+}): Promise<{ id: number; done: Promise<number | null> }> {
+  const decoder = new TextDecoder();
+  const exits = new Map<number, number | null>();
+  let id: number | null = null;
+  let resolve!: (code: number | null) => void;
+  const done = new Promise<number | null>((r) => (resolve = r));
+
+  // El listener se registra antes de crear la sesión para no perder una salida inmediata.
+  const unlisten = await onSessionExit((eid, code) => {
+    exits.set(eid, code);
+    if (eid === id) resolve(code);
+  });
+  try {
+    id = await spawnSession({
+      shell: opts.shell,
+      cwd: opts.cwd,
+      command: opts.command,
+      cols: 200,
+      rows: 30,
+      onData: (b) => opts.onOutput(decoder.decode(b, { stream: true })),
+    });
+  } catch (e) {
+    unlisten();
+    throw e;
+  }
+  if (exits.has(id)) resolve(exits.get(id)!);
+  void done.then(unlisten);
+  return { id, done };
 }

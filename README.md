@@ -4,10 +4,21 @@ Terminal moderna y liviana para Windows. Tauri 2 (Rust) + React/TypeScript + xte
 
 Requisitos completos: [instrucciones.md](instrucciones.md).
 
-## Estado (Etapa 2)
+## Estado (Etapa 3)
 
-Implementado: pestañas, PowerShell / CMD / WSL sobre ConPTY, colores ANSI/Unicode, paneles divididos, búsqueda en la salida, Command Palette, configuración (fuente, tamaño, cursor, directorio inicial; se guarda en `localStorage`), copiar/pegar, JetBrains Mono, logo e iconos.
-Pendiente: **Custom Commands**, almacenamiento SQLite, historial, atajos personalizables, barra lateral, indicadores de directorio/estado, pruebas de rendimiento.
+Implementado: pestañas, PowerShell / CMD / WSL sobre ConPTY, paneles divididos, búsqueda, Command Palette, configuración, copiar/pegar, y **Custom Commands** (barra lateral con `Ctrl+Shift+B`).
+Pendiente: SQLite/historial de comandos, atajos de Kairo personalizables, indicadores de directorio/estado, pruebas de rendimiento, IA opcional.
+
+## Custom Commands
+
+Crear, editar, duplicar, eliminar, favoritos, categorías, parámetros `{{nombre}}`, atajo por comando e importar/exportar (JSON pegado/copiado). Se guardan en `localStorage`.
+
+Cada paso tiene un modo:
+- **Ejecutar y esperar**: corre como proceso propio (ConPTY sin ventana) en el directorio del comando; si termina con código ≠ 0 la secuencia se detiene y se muestra el error con las últimas líneas de salida (salvo «Continuar si falla»). Los pasos no comparten estado de shell (un `cd` no pasa al siguiente; usa el directorio de trabajo).
+- **Terminal nueva**: abre una pestaña interactiva y escribe el comando (p. ej. `opencode`).
+- **Segundo plano**: proceso oculto, no se espera; se puede detener desde el diálogo.
+
+Seguridad: nada se ejecuta sin pulsar «Ejecutar» en un diálogo que muestra los pasos; los atajos y la importación solo abren/guardan, nunca ejecutan. Los valores de parámetros no pueden contener metacaracteres de shell (``& | ; < > ` $ ( ) " ' ^ % !``).
 
 | Atajo | Acción |
 |---|---|
@@ -18,6 +29,7 @@ Pendiente: **Custom Commands**, almacenamiento SQLite, historial, atajos persona
 | Ctrl+Shift+C / V | Copiar / pegar |
 | Ctrl+Shift+P | Command Palette |
 | Ctrl+Shift+, | Configuración |
+| Ctrl+Shift+B | Barra lateral de comandos |
 
 Los paneles usan disposición plana (todos en una misma dirección por pestaña), sin árbol anidado.
 

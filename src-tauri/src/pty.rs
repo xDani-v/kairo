@@ -2,9 +2,10 @@
 //!
 //! Cada sesión tiene un hilo lector que envía los bytes crudos al frontend
 //! mediante un `Channel` binario (sin JSON) y avisa con el evento `pty-exit`
-//! cuando el proceso termina.
+//! cuando el proceso termina. Un hilo aparte espera al proceso hijo, porque
+//! ConPTY no siempre cierra la tubería de salida cuando el hijo termina.
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -17,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct Session {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
-    child: Box<dyn Child + Send + Sync>,
+    killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -38,17 +39,36 @@ struct PtyExit {
     code: Option<u32>,
 }
 
-fn shell_command(shell: &str) -> Result<CommandBuilder, String> {
-    match shell {
+/// Construye el comando del shell. Con `command` el shell ejecuta ese texto y
+/// termina (modo no interactivo, usado por los pasos de Custom Commands).
+fn shell_command(shell: &str, command: Option<&str>) -> Result<CommandBuilder, String> {
+    let mut cmd = match shell {
         "powershell" => {
-            let mut cmd = CommandBuilder::new("powershell.exe");
-            cmd.arg("-NoLogo");
-            Ok(cmd)
+            let mut c = CommandBuilder::new("powershell.exe");
+            c.arg("-NoLogo");
+            if let Some(text) = command {
+                c.args(["-Command", text]);
+            }
+            c
         }
-        "cmd" => Ok(CommandBuilder::new("cmd.exe")),
-        "wsl" => Ok(CommandBuilder::new("wsl.exe")),
-        other => Err(format!("Terminal no soportada: {other}")),
-    }
+        "cmd" => {
+            let mut c = CommandBuilder::new("cmd.exe");
+            if let Some(text) = command {
+                c.args(["/C", text]);
+            }
+            c
+        }
+        "wsl" => {
+            let mut c = CommandBuilder::new("wsl.exe");
+            if let Some(text) = command {
+                c.args(["-e", "sh", "-c", text]);
+            }
+            c
+        }
+        other => return Err(format!("Terminal no soportada: {other}")),
+    };
+    cmd.env("COLORTERM", "truecolor");
+    Ok(cmd)
 }
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {
@@ -66,12 +86,12 @@ pub fn spawn_session(
     state: State<'_, Sessions>,
     shell: String,
     cwd: Option<String>,
+    command: Option<String>,
     cols: u16,
     rows: u16,
     on_data: Channel<InvokeResponseBody>,
 ) -> Result<u32, String> {
-    let mut cmd = shell_command(&shell)?;
-    cmd.env("COLORTERM", "truecolor");
+    let mut cmd = shell_command(&shell, command.as_deref())?;
 
     // Directorio inicial: el indicado (si existe) o el perfil del usuario.
     let dir = cwd
@@ -87,7 +107,7 @@ pub fn spawn_session(
     let pair = native_pty_system()
         .openpty(pty_size(cols, rows))
         .map_err(|e| format!("No se pudo crear el ConPTY: {e}"))?;
-    let child = pair
+    let mut child = pair
         .slave
         .spawn_command(cmd)
         .map_err(|e| format!("No se pudo iniciar {shell}: {e}"))?;
@@ -99,17 +119,18 @@ pub fn spawn_session(
         .map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
+    let killer = child.clone_killer();
     let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     state.lock().insert(
         id,
         Session {
             master: pair.master,
             writer,
-            child,
+            killer,
         },
     );
 
-    std::thread::spawn(move || {
+    let reader_thread = std::thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
         loop {
             match reader.read(&mut buf) {
@@ -124,9 +145,16 @@ pub fn spawn_session(
                 }
             }
         }
-        // Fin de la salida: recoger el código de salida y liberar la sesión.
+    });
+
+    // Espera al hijo; al terminar libera el ConPTY (tras dejar drenar la salida
+    // pendiente) y avisa al frontend.
+    std::thread::spawn(move || {
+        let code = child.wait().ok().map(|st| st.exit_code());
+        std::thread::sleep(std::time::Duration::from_millis(150));
         let session = app.state::<Sessions>().lock().remove(&id);
-        let code = session.and_then(|mut s| s.child.wait().ok().map(|st| st.exit_code()));
+        drop(session); // cierra el ConPTY, lo que da EOF al lector
+        let _ = reader_thread.join();
         let _ = app.emit("pty-exit", PtyExit { id, code });
     });
 
@@ -159,8 +187,8 @@ pub fn resize_session(
 
 #[tauri::command]
 pub fn kill_session(state: State<'_, Sessions>, id: u32) {
-    // Al quitarla del mapa se cierra el ConPTY; kill() asegura que el hijo termine.
-    if let Some(mut s) = state.lock().remove(&id) {
-        let _ = s.child.kill();
+    // Mata al hijo; el hilo de espera libera el ConPTY y emite `pty-exit`.
+    if let Some(s) = state.lock().get_mut(&id) {
+        let _ = s.killer.kill();
     }
 }
