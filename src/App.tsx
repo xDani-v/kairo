@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { TerminalView } from "./components/TerminalView";
+import { TerminalView, type PaneInfo } from "./components/TerminalView";
+import { StatusBar } from "./components/StatusBar";
+import { HistoryDialog } from "./components/HistoryDialog";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
 import { Sidebar } from "./components/Sidebar";
@@ -7,9 +9,9 @@ import { CommandEditor } from "./components/CommandEditor";
 import { RunDialog } from "./components/RunDialog";
 import { ImportExportDialog } from "./components/ImportExportDialog";
 import { SHELLS, type ShellKind } from "./lib/pty";
-import {
-  comboFromEvent, loadCommands, newCommand, saveCommands, type CustomCommand,
-} from "./lib/commands";
+import { loadCommands, newCommand, saveCommands, type CustomCommand } from "./lib/commands";
+import { comboFromEvent, type ActionId } from "./lib/shortcuts";
+import { addHistory } from "./lib/history";
 import type { RunHooks } from "./lib/runner";
 import { loadSettings, saveSettings, type Settings } from "./lib/settings";
 
@@ -62,6 +64,8 @@ export function App() {
   const [editing, setEditing] = useState<CustomCommand | null>(null);
   const [running, setRunning] = useState<CustomCommand | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [info, setInfo] = useState<Record<number, PaneInfo>>({});
 
   const activeTab = ws.tabs.find((t) => t.id === ws.activeId) ?? null;
 
@@ -103,6 +107,25 @@ export function App() {
       tabs: w.tabs.map((t) => (t.id === tabId && t.focused !== paneId ? { ...t, focused: paneId } : t)),
     }));
 
+  const patchInfo = useCallback((paneId: number, patch: PaneInfo) => {
+    setInfo((m) => {
+      const cur = m[paneId] ?? {};
+      return (Object.keys(patch) as (keyof PaneInfo)[]).every((k) => cur[k] === patch[k]) ? m : { ...m, [paneId]: { ...cur, ...patch } };
+    });
+  }, []);
+
+  const recordCommand = useCallback(
+    (text: string) => {
+      if (settings.saveHistory) addHistory(text);
+    },
+    [settings.saveHistory],
+  );
+
+  const pasteFromHistory = (text: string) => {
+    setShowHistory(false);
+    setTimeout(() => window.dispatchEvent(new CustomEvent("kairo:paste", { detail: text })), 0);
+  };
+
   const updateSettings = (s: Settings) => {
     setSettings(s);
     saveSettings(s);
@@ -124,34 +147,31 @@ export function App() {
     [addTab],
   );
 
-  const dialogOpen = showSettings || showPalette || editing !== null || running !== null || showImport;
+  const dialogOpen = showSettings || showPalette || showHistory || editing !== null || running !== null || showImport;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Atajos de comandos personalizados: solo abren el diálogo de ejecución (nunca ejecutan directo).
-      if (!e.shiftKey || !e.ctrlKey) {
-        const t = e.target as HTMLElement;
-        const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) && !t.classList.contains("xterm-helper-textarea");
-        const combo = comboFromEvent(e);
-        const cmd = combo && !typing && !dialogOpen ? commands.find((c) => c.shortcut === combo) : undefined;
-        if (cmd) {
-          e.preventDefault();
-          e.stopPropagation();
-          setRunning(cmd);
-          return;
-        }
-      }
-      if (!e.ctrlKey || !e.shiftKey) return;
-      const actions: Record<string, () => void> = {
-        KeyT: () => addTab("powershell"),
-        KeyW: closePane,
-        KeyD: () => split("row"),
-        KeyE: () => split("column"),
-        KeyP: () => setShowPalette(true),
-        KeyB: () => setShowSidebar((v) => !v),
-        Comma: () => setShowSettings(true),
+      const t = e.target as HTMLElement;
+      if (t.dataset.capture !== undefined) return; // capturando un atajo en un formulario
+      const combo = comboFromEvent(e);
+      if (!combo) return;
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) && !t.classList.contains("xterm-helper-textarea");
+
+      // Acciones de Kairo (los atajos de copiar/pegar/buscar los maneja cada terminal).
+      const actions: Partial<Record<ActionId, () => void>> = {
+        newTab: () => addTab("powershell"),
+        closePane,
+        splitRight: () => split("row"),
+        splitDown: () => split("column"),
+        palette: () => setShowPalette(true),
+        sidebar: () => setShowSidebar((v) => !v),
+        history: () => setShowHistory(true),
+        settings: () => setShowSettings(true),
       };
-      const run = actions[e.code];
+      const action = (Object.keys(actions) as ActionId[]).find((id) => settings.shortcuts[id] === combo);
+      // Comandos personalizados: solo abren el diálogo de ejecución (nunca ejecutan directo).
+      const cmd = !action && !typing && !dialogOpen ? commands.find((c) => c.shortcut === combo) : undefined;
+      const run = action ? actions[action] : cmd ? () => setRunning(cmd) : undefined;
       if (run) {
         e.preventDefault();
         e.stopPropagation(); // que no llegue a xterm
@@ -160,16 +180,18 @@ export function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [addTab, closePane, split, commands, dialogOpen]);
+  }, [addTab, closePane, split, commands, dialogOpen, settings.shortcuts]);
 
+  const sc = settings.shortcuts;
   const paletteActions: PaletteAction[] = [
-    ...SHELLS.map((s) => ({ label: `Nueva pestaña: ${s.label}`, run: () => addTab(s.kind), hint: s.kind === "powershell" ? "Ctrl+Shift+T" : undefined })),
-    { label: "Dividir panel a la derecha", hint: "Ctrl+Shift+D", run: () => split("row") },
-    { label: "Dividir panel hacia abajo", hint: "Ctrl+Shift+E", run: () => split("column") },
-    { label: "Cerrar panel", hint: "Ctrl+Shift+W", run: closePane },
-    { label: "Buscar en la salida", hint: "Ctrl+Shift+F", run: () => window.dispatchEvent(new CustomEvent("kairo:find")) },
-    { label: "Configuración", hint: "Ctrl+Shift+,", run: () => setShowSettings(true) },
-    { label: "Mostrar/ocultar barra lateral de comandos", hint: "Ctrl+Shift+B", run: () => setShowSidebar((v) => !v) },
+    ...SHELLS.map((s) => ({ label: `Nueva pestaña: ${s.label}`, run: () => addTab(s.kind), hint: s.kind === "powershell" ? sc.newTab : undefined })),
+    { label: "Dividir panel a la derecha", hint: sc.splitRight, run: () => split("row") },
+    { label: "Dividir panel hacia abajo", hint: sc.splitDown, run: () => split("column") },
+    { label: "Cerrar panel", hint: sc.closePane, run: closePane },
+    { label: "Buscar en la salida", hint: sc.find, run: () => window.dispatchEvent(new CustomEvent("kairo:find")) },
+    { label: "Historial de comandos", hint: sc.history, run: () => setShowHistory(true) },
+    { label: "Configuración", hint: sc.settings, run: () => setShowSettings(true) },
+    { label: "Mostrar/ocultar barra lateral de comandos", hint: sc.sidebar, run: () => setShowSidebar((v) => !v) },
     { label: "Nuevo comando personalizado", run: () => setEditing(newCommand()) },
     ...commands.map((c) => ({ label: `Ejecutar: ${c.name}`, hint: c.shortcut || undefined, run: () => setRunning(c) })),
   ];
@@ -177,7 +199,7 @@ export function App() {
   return (
     <div className="app">
       <header className="tabbar">
-        <button title="Comandos personalizados (Ctrl+Shift+B)" onClick={() => setShowSidebar((v) => !v)}>☰</button>
+        <button title={`Comandos personalizados (${sc.sidebar})`} onClick={() => setShowSidebar((v) => !v)}>☰</button>
         <img src="/logo.png" className="brand" alt="Kairo" />
         <div className="tabs">
           {ws.tabs.map((t) => (
@@ -186,6 +208,7 @@ export function App() {
               className={`tab ${t.id === ws.activeId ? "active" : ""}`}
               onClick={() => setWs((w) => ({ ...w, activeId: t.id }))}
             >
+              {t.panes.some((p) => info[p.id]?.status === "running") && <span className="dot" title="Ejecutando" />}
               <span>{t.title}</span>
               <button
                 className="close"
@@ -201,7 +224,7 @@ export function App() {
           ))}
         </div>
         <div className="new-tab">
-          <button title="Nueva pestaña (Ctrl+Shift+T)" onClick={() => setMenuOpen((o) => !o)}>+</button>
+          <button title={`Nueva pestaña (${sc.newTab})`} onClick={() => setMenuOpen((o) => !o)}>+</button>
           {menuOpen && (
             <ul className="menu">
               {SHELLS.map((s) => (
@@ -211,8 +234,8 @@ export function App() {
           )}
         </div>
         <span className="spacer" />
-        <button title="Command Palette (Ctrl+Shift+P)" onClick={() => setShowPalette(true)}>⌘</button>
-        <button title="Configuración (Ctrl+Shift+,)" onClick={() => setShowSettings(true)}>⚙</button>
+        <button title={`Command Palette (${sc.palette})`} onClick={() => setShowPalette(true)}>⌘</button>
+        <button title={`Configuración (${sc.settings})`} onClick={() => setShowSettings(true)}>⚙</button>
       </header>
 
       <div className="body">
@@ -241,6 +264,8 @@ export function App() {
                 visible={t.id === ws.activeId}
                 focused={t.focused === p.id}
                 onFocus={() => focusPane(t.id, p.id)}
+                onInfo={(patch) => patchInfo(p.id, patch)}
+                onCommand={recordCommand}
               />
             ))}
           </div>
@@ -253,9 +278,15 @@ export function App() {
         )}
       </main>
       </div>
+      {activeTab && (
+        <StatusBar
+          shellLabel={label(activeTab.panes.find((p) => p.id === activeTab.focused)?.shell ?? "powershell")}
+          info={info[activeTab.focused]}
+        />
+      )}
 
-      {showSettings && <SettingsPanel settings={settings} onChange={updateSettings} onClose={() => setShowSettings(false)} />}
-      {editing && <CommandEditor initial={editing} all={commands} onSave={saveCommand} onClose={() => setEditing(null)} />}
+      {showSettings && <SettingsPanel settings={settings} commandShortcuts={commands.map((c) => c.shortcut).filter(Boolean)} onChange={updateSettings} onClose={() => setShowSettings(false)} />}
+      {editing && <CommandEditor initial={editing} all={commands} reserved={Object.values(settings.shortcuts)} onSave={saveCommand} onClose={() => setEditing(null)} />}
       {running && <RunDialog command={running} openTab={openTab} onClose={() => setRunning(null)} />}
       {showImport && (
         <ImportExportDialog
@@ -264,6 +295,7 @@ export function App() {
           onClose={() => setShowImport(false)}
         />
       )}
+      {showHistory && <HistoryDialog onPick={pasteFromHistory} onClose={() => setShowHistory(false)} />}
       {showPalette && <CommandPalette actions={paletteActions} onClose={() => setShowPalette(false)} />}
     </div>
   );

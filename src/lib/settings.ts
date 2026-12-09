@@ -1,9 +1,13 @@
+import { DEFAULT_SHORTCUTS, type Shortcuts } from "./shortcuts";
+
 export interface Settings {
   fontFamily: string;
   fontSize: number;
   cursorStyle: "block" | "bar" | "underline";
   cursorBlink: boolean;
   startDir: string;
+  saveHistory: boolean;
+  shortcuts: Shortcuts;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -12,6 +16,8 @@ export const DEFAULT_SETTINGS: Settings = {
   cursorStyle: "block",
   cursorBlink: true,
   startDir: "",
+  saveHistory: true,
+  shortcuts: DEFAULT_SHORTCUTS,
 };
 
 const KEY = "kairo.settings";
@@ -19,7 +25,8 @@ const KEY = "kairo.settings";
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    return { ...DEFAULT_SETTINGS, ...(raw ? JSON.parse(raw) : {}) };
+    const saved = raw ? JSON.parse(raw) : {};
+    return { ...DEFAULT_SETTINGS, ...saved, shortcuts: { ...DEFAULT_SHORTCUTS, ...saved.shortcuts } };
   } catch {
     return DEFAULT_SETTINGS;
   }

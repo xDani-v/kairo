@@ -5,6 +5,7 @@
 //! cuando el proceso termina. Un hilo aparte espera al proceso hijo, porque
 //! ConPTY no siempre cierra la tubería de salida cuando el hijo termina.
 
+use base64::Engine;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -39,6 +40,32 @@ struct PtyExit {
     code: Option<u32>,
 }
 
+/// Integración de shell para PowerShell interactivo: emite al mostrar el prompt
+/// el directorio actual (OSC 9;9), la marca de prompt (OSC 133;A) y la última
+/// línea de historial (OSC 133;E). Envuelve el `prompt` existente (no lo reemplaza).
+const PS_INTEGRATION: &str = r#"
+$global:__kairo_prompt = $function:prompt
+$global:__kairo_last = 0
+function global:prompt {
+  $e = [char]27
+  $o = ''
+  $h = Get-History -Count 1
+  if ($h -and $h.Id -ne $global:__kairo_last) {
+    $global:__kairo_last = $h.Id
+    $o += "$e]133;E;$($h.CommandLine -replace '[\x00-\x1f]',' ')$e\"
+  }
+  $o += "$e]133;A$e\"
+  if ($PWD.Provider.Name -eq 'FileSystem') { $o += "$e]9;9;$($PWD.ProviderPath)$e\" }
+  [Console]::Write($o)
+  & $global:__kairo_prompt
+}
+"#;
+
+fn encode_powershell(script: &str) -> String {
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 /// Construye el comando del shell. Con `command` el shell ejecuta ese texto y
 /// termina (modo no interactivo, usado por los pasos de Custom Commands).
 fn shell_command(shell: &str, command: Option<&str>) -> Result<CommandBuilder, String> {
@@ -46,15 +73,28 @@ fn shell_command(shell: &str, command: Option<&str>) -> Result<CommandBuilder, S
         "powershell" => {
             let mut c = CommandBuilder::new("powershell.exe");
             c.arg("-NoLogo");
-            if let Some(text) = command {
-                c.args(["-Command", text]);
+            match command {
+                Some(text) => {
+                    c.args(["-Command", text]);
+                }
+                None => {
+                    let encoded = encode_powershell(PS_INTEGRATION);
+                    c.args(["-NoExit", "-EncodedCommand", encoded.as_str()]);
+                }
             }
             c
         }
         "cmd" => {
             let mut c = CommandBuilder::new("cmd.exe");
-            if let Some(text) = command {
-                c.args(["/C", text]);
+            match command {
+                Some(text) => {
+                    c.args(["/C", text]);
+                }
+                None => {
+                    // Marca de prompt y directorio antes del prompt del usuario.
+                    let user = std::env::var("PROMPT").unwrap_or_else(|_| "$P$G".into());
+                    c.env("PROMPT", format!("$E]133;A$E\\$E]9;9;$P$E\\{user}"));
+                }
             }
             c
         }

@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { comboFromEvent, validateCommand, type CustomCommand, type Step } from "../lib/commands";
+import { validateCommand, type CustomCommand, type Step } from "../lib/commands";
+import { comboFromEvent } from "../lib/shortcuts";
 import { SHELLS } from "../lib/pty";
 
 interface Props {
   initial: CustomCommand;
   all: CustomCommand[];
+  reserved: string[];
   onSave: (c: CustomCommand) => void;
   onClose: () => void;
 }
@@ -15,7 +17,7 @@ const MODE_LABEL: Record<Step["mode"], string> = {
   background: "Segundo plano",
 };
 
-export function CommandEditor({ initial, all, onSave, onClose }: Props) {
+export function CommandEditor({ initial, all, reserved, onSave, onClose }: Props) {
   const [c, setC] = useState<CustomCommand>(initial);
   const [errors, setErrors] = useState<string[]>([]);
   const set = <K extends keyof CustomCommand>(k: K, v: CustomCommand[K]) => setC((p) => ({ ...p, [k]: v }));
@@ -30,7 +32,7 @@ export function CommandEditor({ initial, all, onSave, onClose }: Props) {
   };
 
   const save = () => {
-    const errs = validateCommand({ ...c, name: c.name.trim() }, all);
+    const errs = validateCommand({ ...c, name: c.name.trim() }, all, reserved);
     if (errs.length) return setErrors(errs);
     onSave({ ...c, name: c.name.trim(), category: c.category.trim() });
   };
@@ -52,8 +54,9 @@ export function CommandEditor({ initial, all, onSave, onClose }: Props) {
           </div>
           <label>Directorio de trabajo<input value={c.cwd} placeholder="C:\Projects\ERP" onChange={(e) => set("cwd", e.target.value)} /></label>
           <div className="row">
-            <label>Atajo (Ctrl o Alt + tecla)
+            <label>Atajo (Alt o Ctrl+Shift + tecla)
               <input
+                data-capture
                 value={c.shortcut}
                 placeholder="Pulsa la combinación…"
                 readOnly

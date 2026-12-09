@@ -40,6 +40,8 @@ jobs:
 
       - run: npm run typecheck
 
+      - run: npm test
+
       # Build de desarrollo: instalador disponible como artifact.
       - name: Build (sin release)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -56,6 +58,12 @@ jobs:
           releaseName: Kairo ${{ github.ref_name }}
           releaseDraft: true
           prerelease: false
+
+      # Medición real de RAM/CPU/inicio contra los objetivos (ver scripts/measure-perf.ps1).
+      # No bloquea la publicación: los umbrales aún se están calibrando.
+      - name: Rendimiento
+        continue-on-error: true
+        run: npm run perf
 
       - name: Subir instalador
         uses: actions/upload-artifact@v4

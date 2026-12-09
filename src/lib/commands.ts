@@ -1,4 +1,5 @@
 import type { ShellKind } from "./pty";
+import { bindingError } from "./shortcuts.ts";
 
 export type StepMode = "wait" | "newTab" | "background";
 
@@ -31,9 +32,6 @@ const KEY = "kairo.commands";
 const SHELLS: ShellKind[] = ["powershell", "cmd", "wsl"];
 const MODES: StepMode[] = ["wait", "newTab", "background"];
 const PARAM_NAME = /^[A-Za-z_]\w*$/;
-// Atajos de Kairo que un comando personalizado no puede ocupar.
-const RESERVED = ["Ctrl+Shift+T", "Ctrl+Shift+W", "Ctrl+Shift+D", "Ctrl+Shift+E", "Ctrl+Shift+P",
-  "Ctrl+Shift+F", "Ctrl+Shift+C", "Ctrl+Shift+V", "Ctrl+Shift+B", "Ctrl+Shift+,"];
 // Metacaracteres de shell: un valor de parámetro no puede encadenar otros comandos.
 const UNSAFE_VALUE = /[&|;<>`$()"'^%!\r\n]/;
 
@@ -112,7 +110,8 @@ export function importCommands(text: string): CustomCommand[] {
 }
 
 /** Errores de edición; lista vacía = válido. */
-export function validateCommand(c: CustomCommand, all: CustomCommand[]): string[] {
+/** `reserved`: atajos que ya usa Kairo. */
+export function validateCommand(c: CustomCommand, all: CustomCommand[], reserved: string[]): string[] {
   const errors: string[] = [];
   if (!c.name.trim()) errors.push("Falta el nombre.");
   if (c.steps.length === 0 || c.steps.some((s) => !s.command.trim())) errors.push("Todos los pasos necesitan un comando.");
@@ -123,8 +122,9 @@ export function validateCommand(c: CustomCommand, all: CustomCommand[]): string[
   const missing = used.filter((n) => !names.includes(n));
   if (missing.length) errors.push(`Parámetros sin definir: ${[...new Set(missing)].join(", ")}.`);
   if (c.shortcut) {
-    if (!/^(Ctrl\+|Alt\+)/.test(c.shortcut)) errors.push("El atajo debe incluir Ctrl o Alt.");
-    if (RESERVED.includes(c.shortcut)) errors.push("Ese atajo está reservado por Kairo.");
+    const bad = bindingError(c.shortcut);
+    if (bad) errors.push(bad);
+    if (reserved.includes(c.shortcut)) errors.push("Ese atajo está reservado por Kairo.");
     if (all.some((o) => o.id !== c.id && o.shortcut === c.shortcut)) errors.push("Ese atajo ya lo usa otro comando.");
   }
   return errors;
@@ -144,10 +144,3 @@ export function validateValues(values: Record<string, string>): string | null {
 
 export const fill = (text: string, values: Record<string, string>) =>
   text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, n: string) => values[n] ?? "");
-
-/** Convierte un evento de teclado en un texto de atajo, p. ej. "Ctrl+Alt+1". null si solo son modificadores. */
-export function comboFromEvent(e: KeyboardEvent): string | null {
-  if (["ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight"].includes(e.code)) return null;
-  const key = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code === "Comma" ? "," : e.code;
-  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", key].filter(Boolean).join("+");
-}

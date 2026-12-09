@@ -66,7 +66,7 @@ input:focus, select:focus { border-color: #4a4a58; }
 .overlay.top { align-items: flex-start; padding-top: 80px; }
 .dialog {
   width: 420px; max-width: 90vw; padding: 16px; display: flex; flex-direction: column; gap: 10px;
-  background: var(--bg-bar); border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-bar); border: 1px solid var(--border); border-radius: 8px; overflow-y: auto;
 }
 .dialog h2 { margin: 0; font-size: 14px; }
 .dialog label { display: flex; flex-direction: column; gap: 4px; color: var(--fg-dim); }
@@ -124,3 +124,12 @@ textarea { background: var(--bg); color: var(--fg); font: inherit; border: 1px s
 .steps li.failed .icon { color: #eb5757; }
 .steps li.running .icon { color: #f2c94c; }
 .tail { margin: 4px 0 0 22px; padding: 6px; max-height: 160px; overflow: auto; background: var(--bg); border-radius: 4px; font-size: 12px; color: var(--fg-dim); white-space: pre-wrap; }
+
+.statusbar { display: flex; gap: 12px; align-items: center; height: 22px; padding: 0 10px; font-size: 11px; color: var(--fg-dim); background: var(--bg-bar); border-top: 1px solid var(--border); }
+.statusbar .cwd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state.running { color: #f2c94c; }
+.state.idle { color: #6fcf97; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: #f2c94c; }
+.shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.grow { flex: 1; align-self: center; }
+code.hist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

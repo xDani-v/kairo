@@ -4,10 +4,34 @@ Terminal moderna y liviana para Windows. Tauri 2 (Rust) + React/TypeScript + xte
 
 Requisitos completos: [instrucciones.md](instrucciones.md).
 
-## Estado (Etapa 3)
+## Estado (Etapa 4)
 
-Implementado: pestañas, PowerShell / CMD / WSL sobre ConPTY, paneles divididos, búsqueda, Command Palette, configuración, copiar/pegar, y **Custom Commands** (barra lateral con `Ctrl+Shift+B`).
-Pendiente: SQLite/historial de comandos, atajos de Kairo personalizables, indicadores de directorio/estado, pruebas de rendimiento, IA opcional.
+Implementado: pestañas, PowerShell / CMD / WSL sobre ConPTY, paneles divididos, búsqueda, Command Palette, configuración, copiar/pegar, Custom Commands, indicadores de directorio y estado, historial de comandos, atajos personalizables, pruebas de rendimiento.
+Pendiente: IA opcional (las instrucciones la reservan para versiones futuras), selector de archivos para importar/exportar, árbol anidado de paneles.
+
+Los workflows de las etapas 1–3 ya compilaron correctamente en GitHub Actions; la Etapa 4 está pendiente de su primer build.
+
+## Indicadores e historial (integración de shell)
+
+Kairo lee secuencias OSC que el shell emite en cada prompt: directorio actual (OSC 9;9), prompt listo (133;A) y último comando (133;E).
+- **PowerShell**: se envuelve la función `prompt` existente (no se reemplaza; el perfil del usuario se respeta). Da directorio, estado y historial.
+- **CMD**: se antepone la secuencia a la variable `PROMPT`. Da directorio y estado, pero no historial.
+- **WSL**: sin integración; la barra de estado solo muestra el shell.
+
+Estado «ejecutando» = desde Enter hasta el siguiente prompt. El historial (`Ctrl+Shift+H`) pega el comando elegido sin ejecutarlo, se guarda en `localStorage` (máx. 1000), omite comandos que parecen contener credenciales (`password`, `token`, `secret`, `api key`…) y se puede desactivar o borrar en Configuración.
+
+## Pruebas y rendimiento
+
+- `npm test`: pruebas unitarias de la lógica (parámetros, validación, importación, atajos). Corren en CI.
+- `npm run perf`: lanza `kairo.exe` ya compilado y mide inicio, memoria (todo el árbol: Kairo + WebView2 + shell) y CPU en reposo (10 s). Falla si supera los objetivos:
+
+| Métrica | Objetivo inicial |
+|---|---|
+| Inicio hasta ventana principal | ≤ 3000 ms |
+| Memoria (1 pestaña PowerShell inactiva) | ≤ 350 MB |
+| CPU en reposo | ≤ 3 % |
+
+Los umbrales son valores de partida, a recalibrar con las primeras mediciones reales. En CI el paso corre tras el build con `continue-on-error` y escribe la tabla en el resumen de la ejecución.
 
 ## Custom Commands
 
@@ -20,6 +44,8 @@ Cada paso tiene un modo:
 
 Seguridad: nada se ejecuta sin pulsar «Ejecutar» en un diálogo que muestra los pasos; los atajos y la importación solo abren/guardan, nunca ejecutan. Los valores de parámetros no pueden contener metacaracteres de shell (``& | ; < > ` $ ( ) " ' ^ % !``).
 
+Atajos por defecto (todos editables en Configuración; deben llevar Alt o Ctrl+Shift):
+
 | Atajo | Acción |
 |---|---|
 | Ctrl+Shift+T | Nueva pestaña (PowerShell) |
@@ -28,8 +54,9 @@ Seguridad: nada se ejecuta sin pulsar «Ejecutar» en un diálogo que muestra lo
 | Ctrl+Shift+F | Buscar en la salida |
 | Ctrl+Shift+C / V | Copiar / pegar |
 | Ctrl+Shift+P | Command Palette |
-| Ctrl+Shift+, | Configuración |
 | Ctrl+Shift+B | Barra lateral de comandos |
+| Ctrl+Shift+H | Historial |
+| Ctrl+Shift+, | Configuración |
 
 Los paneles usan disposición plana (todos en una misma dirección por pestaña), sin árbol anidado.
 

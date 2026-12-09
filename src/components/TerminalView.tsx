@@ -13,6 +13,13 @@ import {
   type ShellKind,
 } from "../lib/pty";
 import { fontStack, type Settings } from "../lib/settings";
+import { comboFromEvent } from "../lib/shortcuts";
+
+export interface PaneInfo {
+  cwd?: string;
+  /** Solo se conoce si el shell tiene integración (PowerShell, CMD). */
+  status?: "idle" | "running" | "exited";
+}
 
 interface Props {
   shell: ShellKind;
@@ -22,15 +29,19 @@ interface Props {
   visible: boolean; // la pestaña está a la vista
   focused: boolean; // es el panel activo de la pestaña
   onFocus: () => void;
+  onInfo: (patch: PaneInfo) => void;
+  onCommand: (command: string) => void;
 }
 
-export function TerminalView({ shell, cwd, initialInput, settings, visible, focused, onFocus }: Props) {
+export function TerminalView({ shell, cwd, initialInput, settings, visible, focused, onFocus, onInfo, onCommand }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const cbRef = useRef({ onInfo, onCommand });
+  cbRef.current = { onInfo, onCommand };
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -60,20 +71,40 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
     searchRef.current = search;
 
     term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== "keydown" || !e.ctrlKey || !e.shiftKey) return true;
-      if (e.code === "KeyC") {
+      if (e.type !== "keydown") return true;
+      const combo = comboFromEvent(e);
+      const sc = settingsRef.current.shortcuts;
+      if (combo === sc.copy) {
         const sel = term.getSelection();
         if (sel) void navigator.clipboard.writeText(sel);
         return false;
       }
-      if (e.code === "KeyV") {
+      if (combo === sc.paste) {
         void navigator.clipboard.readText().then((t) => term.paste(t));
         return false;
       }
-      if (e.code === "KeyF") {
+      if (combo === sc.find) {
         setSearchOpen(true);
         return false;
       }
+      return true;
+    });
+
+    // Integración de shell: OSC 133;A = prompt listo, 133;E;<cmd> = comando ejecutado,
+    // OSC 9;9;<ruta> = directorio actual.
+    let integrated = false;
+    term.parser.registerOscHandler(133, (data) => {
+      if (data === "A") {
+        integrated = true;
+        cbRef.current.onInfo({ status: "idle" });
+      } else if (data.startsWith("E;")) {
+        cbRef.current.onCommand(data.slice(2));
+      }
+      return true;
+    });
+    term.parser.registerOscHandler(9, (data) => {
+      if (!data.startsWith("9;")) return false;
+      cbRef.current.onInfo({ cwd: data.slice(2).replace(/^"|"$/g, "") });
       return true;
     });
 
@@ -106,12 +137,16 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
           return;
         }
         sessionId = id;
-        term.onData((d) => void writeSession(id, d).catch(() => undefined));
+        term.onData((d) => {
+          if (integrated && d.includes("\r")) cbRef.current.onInfo({ status: "running" });
+          void writeSession(id, d).catch(() => undefined);
+        });
         term.onResize(({ cols, rows }) => void resizeSession(id, cols, rows));
         void resizeSession(id, term.cols, term.rows);
         if (initialInput) void writeSession(id, initialInput + "\r").catch(() => undefined);
         const unlisten = await onSessionExit((exitId, code) => {
           if (exitId === id) {
+            cbRef.current.onInfo({ status: "exited" });
             term.write(
               `\r\n\x1b[2m[Proceso finalizado${code === null ? "" : ` con código ${code}`}]\x1b[0m\r\n`,
             );
@@ -160,6 +195,17 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
     const open = () => setSearchOpen(true);
     window.addEventListener("kairo:find", open);
     return () => window.removeEventListener("kairo:find", open);
+  }, [visible, focused]);
+
+  // Pegar texto desde el historial (sin ejecutarlo): solo responde el panel activo.
+  useEffect(() => {
+    if (!visible || !focused) return;
+    const paste = (e: Event) => {
+      termRef.current?.paste((e as CustomEvent<string>).detail);
+      termRef.current?.focus();
+    };
+    window.addEventListener("kairo:paste", paste);
+    return () => window.removeEventListener("kairo:paste", paste);
   }, [visible, focused]);
 
   const closeSearch = () => {
