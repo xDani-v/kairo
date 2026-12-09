@@ -1,7 +1,13 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { CustomCommand } from "../lib/commands";
 
+export type SideTab = "commands" | "history";
+
 interface Props {
+  tab: SideTab;
+  onTab: (t: SideTab) => void;
+  /** Contenido de la pestaña Historial. */
+  history: ReactNode;
   commands: CustomCommand[];
   onRun: (c: CustomCommand) => void;
   onEdit: (c: CustomCommand) => void;
@@ -12,7 +18,7 @@ interface Props {
   onImportExport: () => void;
 }
 
-export function Sidebar({ commands, onRun, onEdit, onDuplicate, onDelete, onToggleFavorite, onNew, onImportExport }: Props) {
+export function Sidebar({ tab, onTab, history, commands, onRun, onEdit, onDuplicate, onDelete, onToggleFavorite, onNew, onImportExport }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const groups = new Map<string, CustomCommand[]>();
@@ -26,9 +32,13 @@ export function Sidebar({ commands, onRun, onEdit, onDuplicate, onDelete, onTogg
   return (
     <aside className="sidebar">
       <div className="side-head">
-        <strong>Comandos</strong>
-        <button title="Nuevo comando" onClick={onNew}>+</button>
+        <div className="side-tabs">
+          <button className={tab === "history" ? "on" : ""} onClick={() => onTab("history")}>Historial</button>
+          <button className={tab === "commands" ? "on" : ""} onClick={() => onTab("commands")}>Comandos</button>
+        </div>
+        {tab === "commands" && <button title="Nuevo comando" onClick={onNew}>+</button>}
       </div>
+      {tab === "history" ? history : (<>
       <div className="side-list">
         {commands.length === 0 && <p className="hint pad">Aún no hay comandos. Crea uno con «+» o importa una configuración.</p>}
         {order.map((g) => (
@@ -59,6 +69,7 @@ export function Sidebar({ commands, onRun, onEdit, onDuplicate, onDelete, onTogg
       <div className="side-foot">
         <button onClick={onImportExport}>Importar / Exportar</button>
       </div>
+      </>)}
     </aside>
   );
 }

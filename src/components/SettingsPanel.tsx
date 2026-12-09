@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 import { ACTIONS, bindingError, comboFromEvent, type ActionId } from "../lib/shortcuts";
-import { clearHistory } from "../lib/history";
 
 interface Props {
   settings: Settings;
   /** Atajos de comandos personalizados, para evitar choques. */
   commandShortcuts: string[];
+  onClearHistory: () => void;
   onChange: (s: Settings) => void;
   onClose: () => void;
 }
 
-export function SettingsPanel({ settings, commandShortcuts, onChange, onClose }: Props) {
+export function SettingsPanel({ settings, commandShortcuts, onClearHistory, onChange, onClose }: Props) {
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [cleared, setCleared] = useState(false);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v });
@@ -50,10 +50,10 @@ export function SettingsPanel({ settings, commandShortcuts, onChange, onClose }:
         <p className="hint">El directorio inicial se aplica a las terminales nuevas.</p>
         <label className="check">
           <input type="checkbox" checked={settings.saveHistory} onChange={(e) => set("saveHistory", e.target.checked)} />
-          Guardar historial de comandos (se omiten los que parecen contener credenciales)
+          Guardar historial de sesiones (se omiten los comandos que parecen contener credenciales)
         </label>
         <div>
-          <button onClick={() => { clearHistory(); setCleared(true); }}>Borrar historial</button>
+          <button onClick={() => { onClearHistory(); setCleared(true); }}>Borrar todo el historial</button>
           {cleared && <span className="hint"> Historial borrado.</span>}
         </div>
 

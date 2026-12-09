@@ -45,3 +45,34 @@ test("atajos: solo Alt o Ctrl+Shift", () => {
   assert.notEqual(bindingError("Ctrl+C"), null);
   assert.notEqual(bindingError("F5"), null);
 });
+
+import { addEntry, clipOutput, defaultTitle, isSensitive, removeSession, renameSession, searchSessions, type SessionRecord } from "../src/lib/sessions.ts";
+
+const entry = (command: string, at = 1) => ({ command, output: "out", at });
+
+test("sesiones: se crean con título del primer comando y la más reciente va primero", () => {
+  let l: SessionRecord[] = [];
+  l = addEntry(l, "a", "powershell", entry("git status", 1));
+  l = addEntry(l, "b", "cmd", entry("dir", 2));
+  l = addEntry(l, "a", "powershell", entry("git log", 3));
+  assert.deepEqual(l.map((s) => s.id), ["a", "b"]);
+  assert.equal(l[0].title, "git status");
+  assert.equal(l[0].entries.length, 2);
+});
+
+test("sesiones: renombrar, buscar y borrar", () => {
+  let l = addEntry([], "a", "powershell", entry("npm run build"));
+  l = renameSession(l, "a", "  Mi build  ");
+  assert.equal(l[0].title, "Mi build");
+  assert.equal(renameSession(l, "a", "   ")[0].title, "Mi build", "no acepta título vacío");
+  assert.equal(searchSessions(l, "npm").length, 1);
+  assert.equal(searchSessions(l, "zzz").length, 0);
+  assert.equal(removeSession(l, "a").length, 0);
+});
+
+test("sesiones: filtro de secretos, título y recorte", () => {
+  assert.ok(isSensitive("$env:TOKEN='x'"));
+  assert.ok(!isSensitive("git status"));
+  assert.equal(defaultTitle("a   b\n c").length > 0, true);
+  assert.ok(clipOutput("x".repeat(20000)).length < 9000);
+});

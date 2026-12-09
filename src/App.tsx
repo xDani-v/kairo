@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { TerminalView, type PaneInfo } from "./components/TerminalView";
 import { StatusBar } from "./components/StatusBar";
-import { HistoryDialog } from "./components/HistoryDialog";
+import { SessionsList } from "./components/SessionsList";
+import { SessionDialog } from "./components/SessionDialog";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, type SideTab } from "./components/Sidebar";
 import { CommandEditor } from "./components/CommandEditor";
 import { RunDialog } from "./components/RunDialog";
 import { ImportExportDialog } from "./components/ImportExportDialog";
 import { SHELLS, type ShellKind } from "./lib/pty";
 import { loadCommands, newCommand, saveCommands, type CustomCommand } from "./lib/commands";
 import { comboFromEvent, type ActionId } from "./lib/shortcuts";
-import { addHistory } from "./lib/history";
+import {
+  addEntry, isSensitive, loadSessions, removeSession, renameSession, saveSessions, type Entry, type SessionRecord,
+} from "./lib/sessions";
 import type { RunHooks } from "./lib/runner";
 import { loadSettings, saveSettings, type Settings } from "./lib/settings";
 
@@ -19,6 +22,7 @@ type Direction = "row" | "column";
 interface Pane {
   id: number;
   shell: ShellKind;
+  recId: string; // id de la sesión en el historial
   cwd?: string; // sobrescribe el directorio inicial de la configuración
   input?: string; // texto que se escribe al iniciar (comando de «terminal nueva»)
 }
@@ -39,7 +43,7 @@ let nextId = 1;
 const label = (shell: ShellKind) => SHELLS.find((s) => s.kind === shell)!.label;
 
 function newTab(shell: ShellKind, extra: { cwd?: string; input?: string; title?: string } = {}): Tab {
-  const pane: Pane = { id: nextId++, shell, cwd: extra.cwd, input: extra.input };
+  const pane: Pane = { id: nextId++, shell, recId: crypto.randomUUID(), cwd: extra.cwd, input: extra.input };
   return { id: nextId++, title: extra.title ?? label(shell), dir: "row", panes: [pane], focused: pane.id };
 }
 
@@ -64,7 +68,9 @@ export function App() {
   const [editing, setEditing] = useState<CustomCommand | null>(null);
   const [running, setRunning] = useState<CustomCommand | null>(null);
   const [showImport, setShowImport] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
+  const [sideTab, setSideTab] = useState<SideTab>("history");
+  const [sessions, setSessions] = useState<SessionRecord[]>(loadSessions);
+  const [openSessionId, setOpenSessionId] = useState<string | null>(null);
   const [info, setInfo] = useState<Record<number, PaneInfo>>({});
 
   const activeTab = ws.tabs.find((t) => t.id === ws.activeId) ?? null;
@@ -83,7 +89,7 @@ export function App() {
       tabs: w.tabs.map((t) => {
         if (t.id !== w.activeId) return t;
         const shell = t.panes.find((p) => p.id === t.focused)?.shell ?? "powershell";
-        const pane = { id: nextId++, shell };
+        const pane: Pane = { id: nextId++, shell, recId: crypto.randomUUID() };
         return { ...t, dir, panes: [...t.panes, pane], focused: pane.id };
       }),
     }));
@@ -114,17 +120,26 @@ export function App() {
     });
   }, []);
 
-  const recordCommand = useCallback(
-    (text: string) => {
-      if (settings.saveHistory) addHistory(text);
+  useEffect(() => saveSessions(sessions), [sessions]);
+
+  const recordEntry = useCallback(
+    (pane: Pane, entry: Entry) => {
+      if (!settings.saveHistory || isSensitive(entry.command)) return;
+      setSessions((l) => addEntry(l, pane.recId, pane.shell, entry));
     },
     [settings.saveHistory],
   );
 
-  const pasteFromHistory = (text: string) => {
-    setShowHistory(false);
+  const pasteToTerminal = (text: string) => {
+    setOpenSessionId(null);
     setTimeout(() => window.dispatchEvent(new CustomEvent("kairo:paste", { detail: text })), 0);
   };
+
+  const showHistory = () => {
+    setSideTab("history");
+    setShowSidebar(true);
+  };
+  const openSession = sessions.find((s) => s.id === openSessionId) ?? null;
 
   const updateSettings = (s: Settings) => {
     setSettings(s);
@@ -147,7 +162,7 @@ export function App() {
     [addTab],
   );
 
-  const dialogOpen = showSettings || showPalette || showHistory || editing !== null || running !== null || showImport;
+  const dialogOpen = showSettings || showPalette || openSession !== null || editing !== null || running !== null || showImport;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -165,7 +180,7 @@ export function App() {
         splitDown: () => split("column"),
         palette: () => setShowPalette(true),
         sidebar: () => setShowSidebar((v) => !v),
-        history: () => setShowHistory(true),
+        history: showHistory,
         settings: () => setShowSettings(true),
       };
       const action = (Object.keys(actions) as ActionId[]).find((id) => settings.shortcuts[id] === combo);
@@ -180,7 +195,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [addTab, closePane, split, commands, dialogOpen, settings.shortcuts]);
+  }, [addTab, closePane, split, commands, dialogOpen, settings.shortcuts]); // eslint-disable-line
 
   const sc = settings.shortcuts;
   const paletteActions: PaletteAction[] = [
@@ -189,7 +204,7 @@ export function App() {
     { label: "Dividir panel hacia abajo", hint: sc.splitDown, run: () => split("column") },
     { label: "Cerrar panel", hint: sc.closePane, run: closePane },
     { label: "Buscar en la salida", hint: sc.find, run: () => window.dispatchEvent(new CustomEvent("kairo:find")) },
-    { label: "Historial de comandos", hint: sc.history, run: () => setShowHistory(true) },
+    { label: "Historial de comandos", hint: sc.history, run: showHistory },
     { label: "Configuración", hint: sc.settings, run: () => setShowSettings(true) },
     { label: "Mostrar/ocultar barra lateral de comandos", hint: sc.sidebar, run: () => setShowSidebar((v) => !v) },
     { label: "Nuevo comando personalizado", run: () => setEditing(newCommand()) },
@@ -241,6 +256,16 @@ export function App() {
       <div className="body">
       {showSidebar && (
         <Sidebar
+          tab={sideTab}
+          onTab={setSideTab}
+          history={
+            <SessionsList
+              sessions={sessions}
+              onOpen={(s) => setOpenSessionId(s.id)}
+              onRename={(id, title) => setSessions((l) => renameSession(l, id, title))}
+              onDelete={(id) => setSessions((l) => removeSession(l, id))}
+            />
+          }
           commands={commands}
           onRun={setRunning}
           onEdit={setEditing}
@@ -265,7 +290,7 @@ export function App() {
                 focused={t.focused === p.id}
                 onFocus={() => focusPane(t.id, p.id)}
                 onInfo={(patch) => patchInfo(p.id, patch)}
-                onCommand={recordCommand}
+                onEntry={(entry) => recordEntry(p, entry)}
               />
             ))}
           </div>
@@ -285,7 +310,7 @@ export function App() {
         />
       )}
 
-      {showSettings && <SettingsPanel settings={settings} commandShortcuts={commands.map((c) => c.shortcut).filter(Boolean)} onChange={updateSettings} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsPanel settings={settings} commandShortcuts={commands.map((c) => c.shortcut).filter(Boolean)} onClearHistory={() => setSessions([])} onChange={updateSettings} onClose={() => setShowSettings(false)} />}
       {editing && <CommandEditor initial={editing} all={commands} reserved={Object.values(settings.shortcuts)} onSave={saveCommand} onClose={() => setEditing(null)} />}
       {running && <RunDialog command={running} openTab={openTab} onClose={() => setRunning(null)} />}
       {showImport && (
@@ -295,7 +320,18 @@ export function App() {
           onClose={() => setShowImport(false)}
         />
       )}
-      {showHistory && <HistoryDialog onPick={pasteFromHistory} onClose={() => setShowHistory(false)} />}
+      {openSession && (
+        <SessionDialog
+          session={openSession}
+          onRename={(title) => setSessions((l) => renameSession(l, openSession.id, title))}
+          onPaste={pasteToTerminal}
+          onOpenTerminal={(cwd) => {
+            setOpenSessionId(null);
+            addTab(openSession.shell, { cwd, title: openSession.title });
+          }}
+          onClose={() => setOpenSessionId(null)}
+        />
+      )}
       {showPalette && <CommandPalette actions={paletteActions} onClose={() => setShowPalette(false)} />}
     </div>
   );

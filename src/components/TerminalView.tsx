@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -14,6 +14,7 @@ import {
 } from "../lib/pty";
 import { fontStack, type Settings } from "../lib/settings";
 import { comboFromEvent } from "../lib/shortcuts";
+import { clipOutput, type Entry } from "../lib/sessions";
 
 export interface PaneInfo {
   cwd?: string;
@@ -30,18 +31,19 @@ interface Props {
   focused: boolean; // es el panel activo de la pestaña
   onFocus: () => void;
   onInfo: (patch: PaneInfo) => void;
-  onCommand: (command: string) => void;
+  /** Un comando terminó (solo shells con integración): comando, salida renderizada y directorio. */
+  onEntry: (entry: Entry) => void;
 }
 
-export function TerminalView({ shell, cwd, initialInput, settings, visible, focused, onFocus, onInfo, onCommand }: Props) {
+export function TerminalView({ shell, cwd, initialInput, settings, visible, focused, onFocus, onInfo, onEntry }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const cbRef = useRef({ onInfo, onCommand });
-  cbRef.current = { onInfo, onCommand };
+  const cbRef = useRef({ onInfo, onEntry });
+  cbRef.current = { onInfo, onEntry };
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -92,19 +94,48 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
 
     // Integración de shell: OSC 133;A = prompt listo, 133;E;<cmd> = comando ejecutado,
     // OSC 9;9;<ruta> = directorio actual.
+    // La salida de un comando es el texto renderizado entre dos marcas de prompt.
     let integrated = false;
+    let pending: { command: string; cwd?: string } | null = null;
+    let promptMark: IMarker | null = null;
+    let curCwd: string | undefined;
+    const outputSince = (from: IMarker, to: IMarker): string => {
+      const buf = term.buffer.active;
+      const lines: string[] = [];
+      for (let i = from.line + 1; i < to.line; i++) {
+        const l = buf.getLine(i);
+        if (!l) continue;
+        const t = l.translateToString(true);
+        if (l.isWrapped && lines.length) lines[lines.length - 1] += t;
+        else lines.push(t);
+      }
+      return lines.join("\n").trim();
+    };
     term.parser.registerOscHandler(133, (data) => {
-      if (data === "A") {
+      if (data.startsWith("E;")) {
+        pending = { command: data.slice(2), cwd: curCwd }; // cwd todavía es el del comando ejecutado
+      } else if (data === "A") {
         integrated = true;
+        const mark = term.registerMarker(0);
+        if (pending && promptMark && mark && promptMark.line >= 0) {
+          cbRef.current.onEntry({
+            command: pending.command,
+            output: clipOutput(outputSince(promptMark, mark)),
+            cwd: pending.cwd,
+            at: Date.now(),
+          });
+        }
+        pending = null;
+        promptMark?.dispose();
+        promptMark = mark ?? null;
         cbRef.current.onInfo({ status: "idle" });
-      } else if (data.startsWith("E;")) {
-        cbRef.current.onCommand(data.slice(2));
       }
       return true;
     });
     term.parser.registerOscHandler(9, (data) => {
       if (!data.startsWith("9;")) return false;
-      cbRef.current.onInfo({ cwd: data.slice(2).replace(/^"|"$/g, "") });
+      curCwd = data.slice(2).replace(/^"|"$/g, "");
+      cbRef.current.onInfo({ cwd: curCwd });
       return true;
     });
 

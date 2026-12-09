@@ -14,11 +14,19 @@ Los workflows de las etapas 1–3 ya compilaron correctamente en GitHub Actions;
 ## Indicadores e historial (integración de shell)
 
 Kairo lee secuencias OSC que el shell emite en cada prompt: directorio actual (OSC 9;9), prompt listo (133;A) y último comando (133;E).
-- **PowerShell**: se envuelve la función `prompt` existente (no se reemplaza; el perfil del usuario se respeta). Da directorio, estado y historial.
+- **PowerShell**: se envuelve la función `prompt` existente (no se reemplaza; el perfil del usuario se respeta). Da directorio, estado e historial de sesiones.
 - **CMD**: se antepone la secuencia a la variable `PROMPT`. Da directorio y estado, pero no historial.
 - **WSL**: sin integración; la barra de estado solo muestra el shell.
 
-Estado «ejecutando» = desde Enter hasta el siguiente prompt. El historial (`Ctrl+Shift+H`) pega el comando elegido sin ejecutarlo, se guarda en `localStorage` (máx. 1000), omite comandos que parecen contener credenciales (`password`, `token`, `secret`, `api key`…) y se puede desactivar o borrar en Configuración.
+Estado «ejecutando» = desde Enter hasta el siguiente prompt. 
+## Historial de sesiones (barra lateral)
+
+`Ctrl+Shift+B` abre la barra lateral; la pestaña **Historial** lista las sesiones de terminal, agrupadas por día, como conversaciones:
+- Cada sesión (una por panel) recibe como título su primer comando. **Doble clic o ✎ para renombrar**; también se edita dentro de la sesión.
+- Al abrirla se ve el registro completo: cada comando con su hora, directorio y salida (se pueden pegar o copiar sin ejecutar) y «Abrir terminal» en el último directorio.
+- Búsqueda por título o por comando, eliminación individual y «Borrar todo el historial» en Configuración.
+
+La salida se toma del texto ya renderizado entre dos prompts (marcadores de xterm), no de los bytes crudos. Limitaciones: solo PowerShell registra comandos (CMD y WSL no); las aplicaciones de pantalla completa (vim, Claude Code…) pueden dejar salida poco legible; salidas largas se recortan (8000 caracteres) y hay un tope de 200 comandos por sesión y ~2 MB en total. Se guarda en `localStorage`; se omiten los comandos que parecen contener credenciales (`password`, `token`, `secret`, `api key`…) y se puede desactivar en Configuración.
 
 ## Pruebas y rendimiento
 
@@ -55,7 +63,7 @@ Atajos por defecto (todos editables en Configuración; deben llevar Alt o Ctrl+S
 | Ctrl+Shift+C / V | Copiar / pegar |
 | Ctrl+Shift+P | Command Palette |
 | Ctrl+Shift+B | Barra lateral de comandos |
-| Ctrl+Shift+H | Historial |
+| Ctrl+Shift+H | Historial (barra lateral) |
 | Ctrl+Shift+, | Configuración |
 
 Los paneles usan disposición plana (todos en una misma dirección por pestaña), sin árbol anidado.
