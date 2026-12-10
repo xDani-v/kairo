@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
+import { pickDirectory } from "../lib/dialog";
 import { ACTIONS, bindingError, comboFromEvent, type ActionId } from "../lib/shortcuts";
 
 interface Props {
@@ -45,7 +46,10 @@ export function SettingsPanel({ settings, commandShortcuts, onClearHistory, onCh
         </label>
         <label>
           Directorio inicial (vacío = carpeta de usuario)
-          <input value={settings.startDir} placeholder="C:\Projects" onChange={(e) => set("startDir", e.target.value)} />
+          <span className="row">
+            <input value={settings.startDir} placeholder="C:\Projects" onChange={(e) => set("startDir", e.target.value)} />
+            <button onClick={() => void pickDirectory(settings.startDir).then((d) => d && set("startDir", d))}>Examinar…</button>
+          </span>
         </label>
         <p className="hint">El directorio inicial se aplica a las terminales nuevas.</p>
         <label className="check">

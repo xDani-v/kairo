@@ -26,6 +26,8 @@ Estado «ejecutando» = desde Enter hasta el siguiente prompt.
 - Al abrirla se ve el registro completo: cada comando con su hora, directorio y salida (se pueden pegar o copiar sin ejecutar) y «Abrir terminal» en el último directorio.
 - Búsqueda por título o por comando, eliminación individual y «Borrar todo el historial» en Configuración.
 
+**Copiar sin seleccionar:** cada comando terminado muestra una etiqueta *Copiar* en su línea; al pulsarla copia toda su salida y muestra *Copiado ✓* (PowerShell y CMD). Si la salida ya salió del historial de la terminal (5000 líneas) no hay nada que copiar.
+
 La salida se toma del texto ya renderizado entre dos prompts (marcadores de xterm), no de los bytes crudos. Limitaciones: solo PowerShell registra comandos (CMD y WSL no); las aplicaciones de pantalla completa (vim, Claude Code…) pueden dejar salida poco legible; salidas largas se recortan (8000 caracteres) y hay un tope de 200 comandos por sesión y ~2 MB en total. Se guarda en `localStorage`; se omiten los comandos que parecen contener credenciales (`password`, `token`, `secret`, `api key`…) y se puede desactivar en Configuración.
 
 ## Pruebas y rendimiento

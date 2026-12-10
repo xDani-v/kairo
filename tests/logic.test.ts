@@ -76,3 +76,12 @@ test("sesiones: filtro de secretos, título y recorte", () => {
   assert.equal(defaultTitle("a   b\n c").length > 0, true);
   assert.ok(clipOutput("x".repeat(20000)).length < 9000);
 });
+
+import { cdCommand } from "../src/lib/dialog.ts";
+
+test("cd: comillas seguras por shell y traducción a WSL", () => {
+  assert.equal(cdCommand("powershell", "C:\\Mis 'docs'"), "Set-Location -LiteralPath 'C:\\Mis ''docs'''");
+  assert.equal(cdCommand("cmd", "D:\\Proyectos\\ERP"), 'cd /d "D:\\Proyectos\\ERP"');
+  assert.equal(cdCommand("wsl", "C:\\Users\\Ana\\it's"), "cd '/mnt/c/Users/Ana/it'\\''s'");
+  assert.equal(cdCommand("wsl", "\\\\servidor\\carpeta"), null);
+});

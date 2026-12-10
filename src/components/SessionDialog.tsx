@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { SessionRecord } from "../lib/sessions";
+import { copyText } from "../lib/clipboard";
 
 interface Props {
   session: SessionRecord;
@@ -49,10 +50,15 @@ export function SessionDialog({ session, onRename, onPaste, onOpenTerminal, onCl
                   <code>{e.command}</code>
                   <span className="hint">{new Date(e.at).toLocaleTimeString()}</span>
                   <button title="Pegar en la terminal activa (sin ejecutar)" onClick={() => onPaste(e.command)}>Pegar</button>
-                  <button title="Copiar comando" onClick={() => void navigator.clipboard.writeText(e.command)}>Copiar</button>
+                  <button title="Copiar comando" onClick={() => void copyText(e.command)}>Copiar</button>
                 </div>
                 {e.cwd && <div className="hint cwd-line">{e.cwd}</div>}
-                {e.output && <pre className="tail">{text}</pre>}
+                {e.output && (
+                  <>
+                    <pre className="tail">{text}</pre>
+                    <button className="add" onClick={() => void copyText(e.output)}>Copiar salida</button>
+                  </>
+                )}
                 {long && <button className="add" onClick={() => toggle(i)}>{expanded.has(i) ? "Ver menos" : `Ver todo (${lines.length} líneas)`}</button>}
               </div>
             );

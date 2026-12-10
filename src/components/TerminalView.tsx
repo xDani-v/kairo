@@ -13,6 +13,8 @@ import {
   type ShellKind,
 } from "../lib/pty";
 import { fontStack, type Settings } from "../lib/settings";
+import { copyText, pasteText } from "../lib/clipboard";
+import { cdCommand } from "../lib/dialog";
 import { comboFromEvent } from "../lib/shortcuts";
 import { clipOutput, type Entry } from "../lib/sessions";
 
@@ -45,6 +47,7 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
   const cbRef = useRef({ onInfo, onEntry });
   cbRef.current = { onInfo, onEntry };
 
+  const sessionRef = useRef<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -76,13 +79,15 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
       if (e.type !== "keydown") return true;
       const combo = comboFromEvent(e);
       const sc = settingsRef.current.shortcuts;
-      if (combo === sc.copy) {
+      // Ctrl+C con texto seleccionado copia (como Windows Terminal); sin selección interrumpe.
+      if (combo === sc.copy || (combo === "Ctrl+C" && term.hasSelection())) {
         const sel = term.getSelection();
-        if (sel) void navigator.clipboard.writeText(sel);
+        if (sel) void copyText(sel);
+        term.clearSelection();
         return false;
       }
       if (combo === sc.paste) {
-        void navigator.clipboard.readText().then((t) => term.paste(t));
+        void pasteText().then((t) => t && term.paste(t));
         return false;
       }
       if (combo === sc.find) {
@@ -111,22 +116,46 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
       }
       return lines.join("\n").trim();
     };
+    // Etiqueta «Copiar» en la línea del comando: copia toda su salida sin seleccionarla.
+    const addCopyBadge = (from: IMarker, to: IMarker) => {
+      const deco = term.registerDecoration({ marker: from, anchor: "right", x: 1, width: 10, height: 1 });
+      deco?.onRender((el) => {
+        if (el.dataset.bound) return;
+        el.dataset.bound = "1";
+        el.classList.add("copy-badge");
+        el.textContent = "Copiar";
+        el.title = "Copiar la salida de este comando";
+        el.addEventListener("mousedown", (e) => e.stopPropagation()); // no iniciar una selección
+        el.addEventListener("click", () => {
+          // Se relee del búfer (sin recortar); si la salida ya salió del historial de la terminal no hay nada que copiar.
+          const text = from.line >= 0 && to.line >= 0 ? outputSince(from, to) : "";
+          if (!text) {
+            el.textContent = "Sin salida";
+          } else {
+            void copyText(text);
+            el.textContent = "Copiado ✓";
+            el.classList.add("done");
+          }
+          setTimeout(() => {
+            el.textContent = "Copiar";
+            el.classList.remove("done");
+          }, 1500);
+        });
+      });
+    };
     term.parser.registerOscHandler(133, (data) => {
       if (data.startsWith("E;")) {
         pending = { command: data.slice(2), cwd: curCwd }; // cwd todavía es el del comando ejecutado
       } else if (data === "A") {
         integrated = true;
         const mark = term.registerMarker(0);
-        if (pending && promptMark && mark && promptMark.line >= 0) {
-          cbRef.current.onEntry({
-            command: pending.command,
-            output: clipOutput(outputSince(promptMark, mark)),
-            cwd: pending.cwd,
-            at: Date.now(),
-          });
+        if (promptMark && mark && promptMark.line >= 0) {
+          const output = outputSince(promptMark, mark);
+          if (pending) cbRef.current.onEntry({ command: pending.command, output: clipOutput(output), cwd: pending.cwd, at: Date.now() });
+          if (output) addCopyBadge(promptMark, mark);
         }
         pending = null;
-        promptMark?.dispose();
+        // Los marcadores no se liberan a mano: xterm los descarta cuando su línea sale del historial.
         promptMark = mark ?? null;
         cbRef.current.onInfo({ status: "idle" });
       }
@@ -168,6 +197,7 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
           return;
         }
         sessionId = id;
+        sessionRef.current = id;
         term.onData((d) => {
           if (integrated && d.includes("\r")) cbRef.current.onInfo({ status: "running" });
           void writeSession(id, d).catch(() => undefined);
@@ -239,6 +269,35 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
     return () => window.removeEventListener("kairo:paste", paste);
   }, [visible, focused]);
 
+  // Cambiar de directorio desde el selector de carpetas: escribe el `cd` en el panel activo.
+  useEffect(() => {
+    if (!visible || !focused) return;
+    const go = (e: Event) => {
+      const id = sessionRef.current;
+      const cmd = cdCommand(shell, (e as CustomEvent<string>).detail);
+      if (id === null || !cmd) return;
+      // Esc borra lo que hubiera escrito en la línea (PowerShell/CMD); en bash haría de prefijo Alt.
+      const clear = shell === "wsl" ? "" : "\x1b";
+      void writeSession(id, clear + cmd + "\r").catch(() => undefined);
+      termRef.current?.focus();
+    };
+    window.addEventListener("kairo:cd", go);
+    return () => window.removeEventListener("kairo:cd", go);
+  }, [visible, focused, shell]);
+
+  // Clic derecho: copia si hay selección; si no, pega (como Windows Terminal).
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const term = termRef.current;
+    if (!term) return;
+    if (term.hasSelection()) {
+      void copyText(term.getSelection());
+      term.clearSelection();
+    } else {
+      void pasteText().then((t) => t && term.paste(t));
+    }
+  };
+
   const closeSearch = () => {
     setSearchOpen(false);
     searchRef.current?.clearDecorations();
@@ -246,7 +305,7 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
   };
 
   return (
-    <div className={`pane ${focused ? "focused" : ""}`} onMouseDown={onFocus}>
+    <div className={`pane ${focused ? "focused" : ""}`} onMouseDown={onFocus} onContextMenu={onContextMenu}>
       <div ref={host} className="terminal-host" />
       {searchOpen && (
         <div className="search">

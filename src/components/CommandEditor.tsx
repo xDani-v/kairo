@@ -2,6 +2,7 @@ import { useState } from "react";
 import { validateCommand, type CustomCommand, type Step } from "../lib/commands";
 import { comboFromEvent } from "../lib/shortcuts";
 import { SHELLS } from "../lib/pty";
+import { pickDirectory } from "../lib/dialog";
 
 interface Props {
   initial: CustomCommand;
@@ -52,7 +53,12 @@ export function CommandEditor({ initial, all, reserved, onSave, onClose }: Props
             </label>
             <label>Categoría<input value={c.category} onChange={(e) => set("category", e.target.value)} /></label>
           </div>
-          <label>Directorio de trabajo<input value={c.cwd} placeholder="C:\Projects\ERP" onChange={(e) => set("cwd", e.target.value)} /></label>
+          <label>Directorio de trabajo
+            <span className="row">
+              <input value={c.cwd} placeholder="C:\Projects\ERP" onChange={(e) => set("cwd", e.target.value)} />
+              <button onClick={() => void pickDirectory(c.cwd).then((d) => d && set("cwd", d))}>Examinar…</button>
+            </span>
+          </label>
           <div className="row">
             <label>Atajo (Alt o Ctrl+Shift + tecla)
               <input

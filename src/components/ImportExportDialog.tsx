@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { copyText } from "../lib/clipboard";
 import { exportCommands, importCommands, type CustomCommand } from "../lib/commands";
 
 interface Props {
@@ -29,7 +30,7 @@ export function ImportExportDialog({ commands, onImport, onClose }: Props) {
         <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={14} />
         {msg && <p className="hint">{msg}</p>}
         <div className="actions">
-          <button onClick={() => void navigator.clipboard.writeText(exportCommands(commands)).then(() => setMsg("Copiado al portapapeles."))}>Copiar exportación</button>
+          <button onClick={() => void copyText(exportCommands(commands)).then(() => setMsg("Copiado al portapapeles."))}>Copiar exportación</button>
           <button onClick={doImport}>Importar</button>
           <button onClick={onClose}>Cerrar</button>
         </div>

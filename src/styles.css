@@ -154,3 +154,15 @@ input.inline { width: 100%; }
 .prompt { color: #6fcf97; }
 .cwd-line { margin: 2px 0 0 18px; font-size: 11px; }
 .entry .tail { margin: 4px 0 0 18px; max-height: none; }
+
+.statusbar .pick { color: var(--fg-dim); font-size: 11px; line-height: 18px; }
+.statusbar .pick:disabled { opacity: .4; cursor: default; }
+.dialog label .row > input { flex: 1; }
+
+.copy-badge {
+  display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none;
+  font: 11px "JetBrains Mono", Consolas, monospace; color: var(--fg-dim);
+  background: var(--bg-tab); border: 1px solid var(--border); border-radius: 4px; opacity: .6;
+}
+.copy-badge:hover { opacity: 1; color: var(--fg); }
+.copy-badge.done { opacity: 1; color: #6fcf97; }

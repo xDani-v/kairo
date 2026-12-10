@@ -10,6 +10,7 @@ import { CommandEditor } from "./components/CommandEditor";
 import { RunDialog } from "./components/RunDialog";
 import { ImportExportDialog } from "./components/ImportExportDialog";
 import { SHELLS, type ShellKind } from "./lib/pty";
+import { pickDirectory } from "./lib/dialog";
 import { loadCommands, newCommand, saveCommands, type CustomCommand } from "./lib/commands";
 import { comboFromEvent, type ActionId } from "./lib/shortcuts";
 import {
@@ -135,6 +136,11 @@ export function App() {
     setTimeout(() => window.dispatchEvent(new CustomEvent("kairo:paste", { detail: text })), 0);
   };
 
+  const changeDirectory = async () => {
+    const dir = await pickDirectory(activeTab ? info[activeTab.focused]?.cwd : undefined);
+    if (dir) window.dispatchEvent(new CustomEvent("kairo:cd", { detail: dir }));
+  };
+
   const showHistory = () => {
     setSideTab("history");
     setShowSidebar(true);
@@ -205,6 +211,7 @@ export function App() {
     { label: "Cerrar panel", hint: sc.closePane, run: closePane },
     { label: "Buscar en la salida", hint: sc.find, run: () => window.dispatchEvent(new CustomEvent("kairo:find")) },
     { label: "Historial de comandos", hint: sc.history, run: showHistory },
+    { label: "Cambiar directorio (explorador)…", run: () => void changeDirectory() },
     { label: "Configuración", hint: sc.settings, run: () => setShowSettings(true) },
     { label: "Mostrar/ocultar barra lateral de comandos", hint: sc.sidebar, run: () => setShowSidebar((v) => !v) },
     { label: "Nuevo comando personalizado", run: () => setEditing(newCommand()) },
@@ -307,6 +314,7 @@ export function App() {
         <StatusBar
           shellLabel={label(activeTab.panes.find((p) => p.id === activeTab.focused)?.shell ?? "powershell")}
           info={info[activeTab.focused]}
+          onPickDir={() => void changeDirectory()}
         />
       )}
 
