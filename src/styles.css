@@ -131,7 +131,8 @@ textarea { background: var(--bg); color: var(--fg); font: inherit; border: 1px s
 .state.running { color: #f2c94c; }
 .state.idle { color: #6fcf97; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: #f2c94c; }
-.shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.shortcuts input { width: 100%; min-width: 0; }
 .grow { flex: 1; align-self: center; }
 code.hist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -173,3 +174,6 @@ input.inline { width: 100%; }
 .colors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .dialog label.color { flex-direction: row; align-items: center; gap: 8px; }
 input[type="color"] { padding: 0; width: 28px; height: 22px; border: 1px solid var(--border); background: none; }
+
+.dialog.settings { width: 720px; overflow-x: hidden; }
+.dialog input, .dialog select { min-width: 0; }

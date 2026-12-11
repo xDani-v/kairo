@@ -20,7 +20,7 @@ export function SettingsPanel({ settings, commandShortcuts, onClearHistory, onCh
 
   return (
     <div className="overlay" onMouseDown={onClose}>
-      <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="dialog wide settings" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Configuración</h2>
         <label>
           Fuente
