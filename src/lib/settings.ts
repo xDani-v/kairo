@@ -1,3 +1,4 @@
+import { DEFAULT_THEME, type ThemeSetting } from "./theme";
 import { DEFAULT_SHORTCUTS, type Shortcuts } from "./shortcuts";
 
 export interface Settings {
@@ -7,6 +8,10 @@ export interface Settings {
   cursorBlink: boolean;
   startDir: string;
   saveHistory: boolean;
+  theme: ThemeSetting;
+  restoreSession: boolean;
+  /** Avisar al terminar un comando que tardó al menos tantos segundos con la ventana en segundo plano; 0 = nunca. */
+  notifySeconds: number;
   shortcuts: Shortcuts;
 }
 
@@ -17,6 +22,9 @@ export const DEFAULT_SETTINGS: Settings = {
   cursorBlink: true,
   startDir: "",
   saveHistory: true,
+  theme: DEFAULT_THEME,
+  restoreSession: true,
+  notifySeconds: 30,
   shortcuts: DEFAULT_SHORTCUTS,
 };
 
@@ -26,7 +34,7 @@ export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
     const saved = raw ? JSON.parse(raw) : {};
-    return { ...DEFAULT_SETTINGS, ...saved, shortcuts: { ...DEFAULT_SHORTCUTS, ...saved.shortcuts } };
+    return { ...DEFAULT_SETTINGS, ...saved, shortcuts: { ...DEFAULT_SHORTCUTS, ...saved.shortcuts }, theme: { ...DEFAULT_THEME, ...saved.theme } };
   } catch {
     return DEFAULT_SETTINGS;
   }

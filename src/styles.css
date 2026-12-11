@@ -45,9 +45,10 @@ button:hover { background: var(--border); }
 .menu li:hover { background: var(--border); }
 .content { position: relative; flex: 1; min-height: 0; }
 .tab-body { position: absolute; inset: 0; }
-.pane { position: relative; flex: 1; min-width: 0; min-height: 0; border: 1px solid transparent; }
-.tab-body > .pane + .pane { border-left-color: var(--border); }
-.pane.focused:not(:only-child) { border-color: #3a3a44; }
+.pane-slot { position: absolute; }
+.pane { position: absolute; inset: 0; border: 1px solid transparent; }
+.tab-body.multi .pane { border-color: var(--border); }
+.tab-body.multi .pane.focused { border-color: color-mix(in srgb, var(--fg) 35%, var(--bg)); }
 .terminal-host { position: absolute; inset: 0; padding: 6px 0 0 8px; }
 .spacer { flex: 1; }
 .search {
@@ -166,3 +167,9 @@ input.inline { width: 100%; }
 }
 .copy-badge:hover { opacity: 1; color: var(--fg); }
 .copy-badge.done { opacity: 1; color: #6fcf97; }
+
+.tab.dragging { opacity: .4; }
+.tab-input { width: 110px; padding: 0 4px; }
+.colors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dialog label.color { flex-direction: row; align-items: center; gap: 8px; }
+input[type="color"] { padding: 0; width: 28px; height: 22px; border: 1px solid var(--border); background: none; }

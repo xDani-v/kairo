@@ -10,7 +10,7 @@ use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, Pt
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -66,12 +66,46 @@ fn encode_powershell(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// Integración de shell para Git Bash: marca de prompt y directorio (formato Windows).
+const BASH_INTEGRATION: &str = r##"printf '\033]133;A\033\\\033]9;9;%s\033\\' "$(cygpath -w "$PWD")""##;
+
+fn is_valid_distro(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | ' '))
+}
+
+fn find_in_path(exe: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|dir| dir.join(exe))
+            .find(|p| p.is_file())
+    })
+}
+
+fn find_git_bash() -> Option<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|var| std::env::var_os(var))
+        .flat_map(|base| {
+            let base = PathBuf::from(base);
+            [
+                base.join("Git").join("bin").join("bash.exe"),
+                base.join("Programs").join("Git").join("bin").join("bash.exe"),
+            ]
+        })
+        .find(|p| p.is_file())
+}
+
 /// Construye el comando del shell. Con `command` el shell ejecuta ese texto y
 /// termina (modo no interactivo, usado por los pasos de Custom Commands).
 fn shell_command(shell: &str, command: Option<&str>) -> Result<CommandBuilder, String> {
     let mut cmd = match shell {
-        "powershell" => {
-            let mut c = CommandBuilder::new("powershell.exe");
+        "powershell" | "pwsh" => {
+            let exe = if shell == "pwsh" { "pwsh.exe" } else { "powershell.exe" };
+            let mut c = CommandBuilder::new(exe);
             c.arg("-NoLogo");
             match command {
                 Some(text) => {
@@ -98,8 +132,31 @@ fn shell_command(shell: &str, command: Option<&str>) -> Result<CommandBuilder, S
             }
             c
         }
-        "wsl" => {
+        "gitbash" => {
+            let path = find_git_bash().ok_or("Git Bash no está instalado")?;
+            let mut c = CommandBuilder::new(path);
+            match command {
+                Some(text) => {
+                    c.args(["-c", text]);
+                }
+                None => {
+                    c.args(["--login", "-i"]);
+                    let user = std::env::var("PROMPT_COMMAND").unwrap_or_else(|_| ":".into());
+                    c.env("PROMPT_COMMAND", format!("{BASH_INTEGRATION}; {user}"));
+                }
+            }
+            c.env("CHERE_INVOKING", "1"); // conservar el directorio inicial
+            c.env("TERM", "xterm-256color");
+            c
+        }
+        s if s == "wsl" || s.starts_with("wsl:") => {
             let mut c = CommandBuilder::new("wsl.exe");
+            if let Some(distro) = s.strip_prefix("wsl:") {
+                if !is_valid_distro(distro) {
+                    return Err(format!("Nombre de distribución no válido: {distro}"));
+                }
+                c.args(["-d", distro]);
+            }
             if let Some(text) = command {
                 c.args(["-e", "sh", "-c", text]);
             }
@@ -109,6 +166,55 @@ fn shell_command(shell: &str, command: Option<&str>) -> Result<CommandBuilder, S
     };
     cmd.env("COLORTERM", "truecolor");
     Ok(cmd)
+}
+
+#[derive(Serialize)]
+pub struct ShellProfile {
+    kind: String,
+    label: String,
+}
+
+fn wsl_distros() -> Vec<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("wsl.exe")
+        .args(["--list", "--quiet"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output();
+    let Ok(out) = out else { return vec![] };
+    if !out.status.success() {
+        return vec![];
+    }
+    // `wsl --list` escribe en UTF-16LE.
+    let units: Vec<u16> = out
+        .stdout
+        .chunks_exact(2)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .collect();
+    String::from_utf16_lossy(&units)
+        .lines()
+        .map(|l| l.trim().trim_matches('\u{feff}').to_string())
+        .filter(|l| is_valid_distro(l) && !l.starts_with("docker-desktop"))
+        .collect()
+}
+
+/// Perfiles adicionales instalados en el equipo (además de PowerShell, CMD y WSL).
+#[tauri::command]
+pub async fn list_shells() -> Vec<ShellProfile> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut out = Vec::new();
+        if find_in_path("pwsh.exe").is_some() {
+            out.push(ShellProfile { kind: "pwsh".into(), label: "PowerShell 7".into() });
+        }
+        if find_git_bash().is_some() {
+            out.push(ShellProfile { kind: "gitbash".into(), label: "Git Bash".into() });
+        }
+        for d in wsl_distros() {
+            out.push(ShellProfile { kind: format!("wsl:{d}"), label: format!("WSL: {d}") });
+        }
+        out
+    })
+    .await
+    .unwrap_or_default()
 }
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {

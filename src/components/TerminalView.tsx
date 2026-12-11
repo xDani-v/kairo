@@ -3,6 +3,7 @@ import { Terminal, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import {
   killSession,
@@ -17,6 +18,11 @@ import { copyText, pasteText } from "../lib/clipboard";
 import { cdCommand } from "../lib/dialog";
 import { comboFromEvent } from "../lib/shortcuts";
 import { clipOutput, type Entry } from "../lib/sessions";
+import { xtermTheme } from "../lib/theme";
+import { openUrl, revealInExplorer } from "../lib/external";
+
+// Rutas de Windows (sin espacios) detectadas en la salida: Ctrl+clic las muestra en el Explorador.
+const PATH_RE = /[A-Za-z]:\\(?:[^\\/:*?"<>|\s]+\\)*[^\\/:*?"<>|\s]*/g;
 
 export interface PaneInfo {
   cwd?: string;
@@ -35,17 +41,23 @@ interface Props {
   onInfo: (patch: PaneInfo) => void;
   /** Un comando terminó (solo shells con integración): comando, salida renderizada y directorio. */
   onEntry: (entry: Entry) => void;
+  /** Un comando terminó tras `seconds` segundos (para avisar si fue largo). */
+  onFinish: (info: { command?: string; seconds: number }) => void;
+  /** Zoom de la fuente: +1 / -1, o 0 para restablecer. */
+  onZoom: (delta: number) => void;
+  /** El directorio viene de una sesión restaurada: si ya no existe, se abre en el directorio por defecto. */
+  softCwd?: boolean;
 }
 
-export function TerminalView({ shell, cwd, initialInput, settings, visible, focused, onFocus, onInfo, onEntry }: Props) {
+export function TerminalView({ shell, cwd, softCwd, initialInput, settings, visible, focused, onFocus, onInfo, onEntry, onFinish, onZoom }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const cbRef = useRef({ onInfo, onEntry });
-  cbRef.current = { onInfo, onEntry };
+  const cbRef = useRef({ onInfo, onEntry, onFinish, onZoom });
+  cbRef.current = { onInfo, onEntry, onFinish, onZoom };
 
   const sessionRef = useRef<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -65,12 +77,28 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
       cursorBlink: s.cursorBlink,
       scrollback: 5000,
       allowProposedApi: true,
-      theme: { background: "#0b0b0d", foreground: "#e6e6e9", cursor: "#e6e6e9" },
+      theme: xtermTheme(s.theme),
     });
     const fit = new FitAddon();
     const search = new SearchAddon();
     term.loadAddon(fit);
     term.loadAddon(search);
+    // Ctrl+clic en una URL http(s) la abre en el navegador.
+    term.loadAddon(new WebLinksAddon((e, uri) => e.ctrlKey && openUrl(uri)));
+    term.registerLinkProvider({
+      provideLinks(y, callback) {
+        const line = term.buffer.active.getLine(y - 1);
+        if (!line) return callback(undefined);
+        const text = line.translateToString(true);
+        const links = [...text.matchAll(PATH_RE)].flatMap((m) => {
+          const path = m[0].replace(/[.,;:)\]]+$/, "");
+          if (path.length < 4) return [];
+          const x = (m.index ?? 0) + 1;
+          return [{ range: { start: { x, y }, end: { x: x + path.length - 1, y } }, text: path, activate: (ev: MouseEvent) => ev.ctrlKey && revealInExplorer(path) }];
+        });
+        callback(links.length ? links : undefined);
+      },
+    });
     termRef.current = term;
     fitRef.current = fit;
     searchRef.current = search;
@@ -79,6 +107,16 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
       if (e.type !== "keydown") return true;
       const combo = comboFromEvent(e);
       const sc = settingsRef.current.shortcuts;
+      // Zoom: Ctrl +, Ctrl -, Ctrl 0 (la rueda con Ctrl se maneja aparte).
+      const zoomBy: Record<string, number> = { "Ctrl+Equal": 1, "Ctrl+Shift+Equal": 1, "Ctrl+NumpadAdd": 1, "Ctrl+Minus": -1, "Ctrl+NumpadSubtract": -1, "Ctrl+0": 0, "Ctrl+Numpad0": 0 };
+      if (combo && combo in zoomBy) {
+        cbRef.current.onZoom(zoomBy[combo]);
+        return false;
+      }
+      if (combo === sc.prevBlock || combo === sc.nextBlock) {
+        jump(combo === sc.prevBlock ? -1 : 1);
+        return false;
+      }
       // Ctrl+C con texto seleccionado copia (como Windows Terminal); sin selección interrumpe.
       if (combo === sc.copy || (combo === "Ctrl+C" && term.hasSelection())) {
         const sel = term.getSelection();
@@ -104,6 +142,21 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
     let pending: { command: string; cwd?: string } | null = null;
     let promptMark: IMarker | null = null;
     let curCwd: string | undefined;
+    let runStart: number | null = null; // instante en que se pulsó Enter
+    // Marcas de prompt vivas, para saltar entre comandos.
+    const marks: IMarker[] = [];
+    const jump = (dir: -1 | 1) => {
+      const live = marks.filter((m) => m.line >= 0);
+      const top = term.buffer.active.viewportY;
+      if (dir < 0) {
+        const target = [...live].reverse().find((m) => m.line < top);
+        if (target) term.scrollToLine(target.line);
+      } else {
+        const target = live.find((m) => m.line > top);
+        if (target) term.scrollToLine(target.line);
+        else term.scrollToBottom();
+      }
+    };
     const outputSince = (from: IMarker, to: IMarker): string => {
       const buf = term.buffer.active;
       const lines: string[] = [];
@@ -154,9 +207,20 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
           if (pending) cbRef.current.onEntry({ command: pending.command, output: clipOutput(output), cwd: pending.cwd, at: Date.now() });
           if (output) addCopyBadge(promptMark, mark);
         }
+        if (runStart !== null) {
+          cbRef.current.onFinish({ command: pending?.command, seconds: (Date.now() - runStart) / 1000 });
+          runStart = null;
+        }
         pending = null;
         // Los marcadores no se liberan a mano: xterm los descarta cuando su línea sale del historial.
         promptMark = mark ?? null;
+        if (mark) {
+          marks.push(mark);
+          mark.onDispose(() => {
+            const i = marks.indexOf(mark);
+            if (i >= 0) marks.splice(i, 1);
+          });
+        }
         cbRef.current.onInfo({ status: "idle" });
       }
       return true;
@@ -183,14 +247,24 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
         /* sin WebGL: renderizador por defecto */
       }
       fit.fit();
+      el.addEventListener(
+        "wheel",
+        (e) => {
+          if (!e.ctrlKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          cbRef.current.onZoom(e.deltaY < 0 ? 1 : -1);
+        },
+        { passive: false, capture: true },
+      );
 
       try {
-        const id = await spawnSession({
-          shell,
-          cwd: cwd || settingsRef.current.startDir || undefined,
-          cols: term.cols,
-          rows: term.rows,
-          onData: (bytes) => term.write(bytes),
+        const startDir = cwd || settingsRef.current.startDir || undefined;
+        const open = (dir?: string) =>
+          spawnSession({ shell, cwd: dir, cols: term.cols, rows: term.rows, onData: (bytes) => term.write(bytes) });
+        const id = await open(startDir).catch((e) => {
+          if (softCwd && startDir) return open(undefined); // carpeta restaurada que ya no existe
+          throw e;
         });
         if (disposed) {
           void killSession(id);
@@ -199,7 +273,10 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
         sessionId = id;
         sessionRef.current = id;
         term.onData((d) => {
-          if (integrated && d.includes("\r")) cbRef.current.onInfo({ status: "running" });
+          if (integrated && d.includes("\r")) {
+            runStart ??= Date.now();
+            cbRef.current.onInfo({ status: "running" });
+          }
           void writeSession(id, d).catch(() => undefined);
         });
         term.onResize(({ cols, rows }) => void resizeSession(id, cols, rows));
@@ -238,8 +315,9 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
     term.options.fontSize = settings.fontSize;
     term.options.cursorStyle = settings.cursorStyle;
     term.options.cursorBlink = settings.cursorBlink;
+    term.options.theme = xtermTheme(settings.theme);
     fitRef.current?.fit();
-  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink]);
+  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink, settings.theme]);
 
   // Al mostrar la pestaña o enfocar el panel: reajustar y dar foco.
   useEffect(() => {
@@ -277,7 +355,7 @@ export function TerminalView({ shell, cwd, initialInput, settings, visible, focu
       const cmd = cdCommand(shell, (e as CustomEvent<string>).detail);
       if (id === null || !cmd) return;
       // Esc borra lo que hubiera escrito en la línea (PowerShell/CMD); en bash haría de prefijo Alt.
-      const clear = shell === "wsl" ? "" : "\x1b";
+      const clear = shell.startsWith("wsl") || shell === "gitbash" ? "" : "\x1b";
       void writeSession(id, clear + cmd + "\r").catch(() => undefined);
       termRef.current?.focus();
     };

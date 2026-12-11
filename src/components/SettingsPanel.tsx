@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 import { pickDirectory } from "../lib/dialog";
+import { PRESETS, isCustomized, presetById, type ThemeColors } from "../lib/theme";
 import { ACTIONS, bindingError, comboFromEvent, type ActionId } from "../lib/shortcuts";
 
 interface Props {
@@ -59,6 +60,36 @@ export function SettingsPanel({ settings, commandShortcuts, onClearHistory, onCh
         <div>
           <button onClick={() => { onClearHistory(); setCleared(true); }}>Borrar todo el historial</button>
           {cleared && <span className="hint"> Historial borrado.</span>}
+        </div>
+
+        <label className="check">
+          <input type="checkbox" checked={settings.restoreSession} onChange={(e) => set("restoreSession", e.target.checked)} />
+          Restaurar pestañas, paneles y directorios al abrir Kairo (los procesos no se restauran)
+        </label>
+        <label>
+          Avisar al terminar comandos que tarden al menos (segundos; 0 = nunca)
+          <input type="number" min={0} max={36000} value={settings.notifySeconds}
+            onChange={(e) => set("notifySeconds", Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
+        </label>
+        <p className="hint">Solo avisa si Kairo o la pestaña no están en primer plano. Zoom: Ctrl +, Ctrl −, Ctrl 0 o Ctrl+rueda. Ctrl+clic abre URLs y muestra rutas en el Explorador.</p>
+
+        <h3>Tema</h3>
+        <label>
+          Paleta {isCustomized(settings.theme) && <span className="hint">(colores personalizados)</span>}
+          <select
+            value={settings.theme.preset}
+            onChange={(e) => set("theme", { preset: e.target.value, ...presetById(e.target.value).colors })}
+          >
+            {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <div className="colors">
+          {([["background", "Fondo"], ["foreground", "Texto"], ["cursor", "Cursor"], ["selectionBackground", "Selección"]] as [keyof ThemeColors, string][]).map(([k, name]) => (
+            <label key={k} className="color">
+              <input type="color" value={settings.theme[k]} onChange={(e) => set("theme", { ...settings.theme, [k]: e.target.value })} />
+              {name}
+            </label>
+          ))}
         </div>
 
         <h3>Atajos de teclado</h3>

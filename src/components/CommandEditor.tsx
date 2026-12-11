@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { validateCommand, type CustomCommand, type Step } from "../lib/commands";
 import { comboFromEvent } from "../lib/shortcuts";
-import { SHELLS } from "../lib/pty";
+import type { ShellProfile } from "../lib/pty";
 import { pickDirectory } from "../lib/dialog";
 
 interface Props {
   initial: CustomCommand;
   all: CustomCommand[];
   reserved: string[];
+  shells: ShellProfile[];
   onSave: (c: CustomCommand) => void;
   onClose: () => void;
 }
@@ -18,7 +19,7 @@ const MODE_LABEL: Record<Step["mode"], string> = {
   background: "Segundo plano",
 };
 
-export function CommandEditor({ initial, all, reserved, onSave, onClose }: Props) {
+export function CommandEditor({ initial, all, reserved, shells, onSave, onClose }: Props) {
   const [c, setC] = useState<CustomCommand>(initial);
   const [errors, setErrors] = useState<string[]>([]);
   const set = <K extends keyof CustomCommand>(k: K, v: CustomCommand[K]) => setC((p) => ({ ...p, [k]: v }));
@@ -48,7 +49,9 @@ export function CommandEditor({ initial, all, reserved, onSave, onClose }: Props
           <div className="row">
             <label>Terminal
               <select value={c.shell} onChange={(e) => set("shell", e.target.value as CustomCommand["shell"])}>
-                {SHELLS.map((s) => <option key={s.kind} value={s.kind}>{s.label}</option>)}
+                {/* si el perfil guardado ya no existe en este equipo, se conserva visible */}
+                {!shells.some((s) => s.kind === c.shell) && <option value={c.shell}>{c.shell}</option>}
+                {shells.map((s) => <option key={s.kind} value={s.kind}>{s.label}</option>)}
               </select>
             </label>
             <label>Categoría<input value={c.category} onChange={(e) => set("category", e.target.value)} /></label>

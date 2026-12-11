@@ -1,4 +1,4 @@
-import type { ShellKind } from "./pty";
+import { isShellKind, type ShellKind } from "./pty.ts";
 import { bindingError } from "./shortcuts.ts";
 
 export type StepMode = "wait" | "newTab" | "background";
@@ -29,7 +29,6 @@ export interface CustomCommand {
 }
 
 const KEY = "kairo.commands";
-const SHELLS: ShellKind[] = ["powershell", "cmd", "wsl"];
 const MODES: StepMode[] = ["wait", "newTab", "background"];
 const PARAM_NAME = /^[A-Za-z_]\w*$/;
 // Metacaracteres de shell: un valor de parámetro no puede encadenar otros comandos.
@@ -85,7 +84,7 @@ export function sanitize(v: unknown): CustomCommand | null {
     id: str(o.id) || crypto.randomUUID(),
     name,
     description: str(o.description),
-    shell: SHELLS.includes(o.shell as ShellKind) ? (o.shell as ShellKind) : "powershell",
+    shell: isShellKind(o.shell) ? o.shell : "powershell",
     cwd: str(o.cwd),
     category: str(o.category).trim(),
     favorite: o.favorite === true,

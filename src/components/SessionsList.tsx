@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { searchSessions, type SessionRecord } from "../lib/sessions";
-import { SHELLS } from "../lib/pty";
+import { shellLabel } from "../lib/pty";
 
 interface Props {
   sessions: SessionRecord[];
@@ -75,7 +75,7 @@ export function SessionsList({ sessions, onOpen, onRename, onDelete }: Props) {
                         {s.title}
                       </span>
                       <span className="hint meta">
-                        {SHELLS.find((x) => x.kind === s.shell)?.label} · {s.entries.length} cmd · {new Date(s.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        {shellLabel(s.shell)} · {s.entries.length} cmd · {new Date(s.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                       </span>
                     </>
                   )}

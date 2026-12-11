@@ -1,13 +1,39 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type ShellKind = "powershell" | "cmd" | "wsl";
+export type ShellKind = "powershell" | "pwsh" | "cmd" | "wsl" | "gitbash" | `wsl:${string}`;
 
-export const SHELLS: { kind: ShellKind; label: string }[] = [
+export interface ShellProfile {
+  kind: ShellKind;
+  label: string;
+}
+
+/** Siempre disponibles; el resto (PowerShell 7, Git Bash, distros de WSL) se detecta. */
+export const BASE_SHELLS: ShellProfile[] = [
   { kind: "powershell", label: "PowerShell" },
   { kind: "cmd", label: "CMD" },
   { kind: "wsl", label: "WSL" },
 ];
+
+export const isShellKind = (v: unknown): v is ShellKind =>
+  typeof v === "string" && /^(powershell|pwsh|cmd|wsl|gitbash|wsl:[\w.\- ]+)$/.test(v);
+
+export function shellLabel(kind: ShellKind): string {
+  const base = BASE_SHELLS.find((s) => s.kind === kind);
+  if (base) return base.label;
+  if (kind === "pwsh") return "PowerShell 7";
+  if (kind === "gitbash") return "Git Bash";
+  return kind.startsWith("wsl:") ? `WSL: ${kind.slice(4)}` : kind;
+}
+
+/** Perfiles base + los detectados en el equipo (se consulta una sola vez). */
+let detected: Promise<ShellProfile[]> | null = null;
+export function loadShells(): Promise<ShellProfile[]> {
+  detected ??= invoke<ShellProfile[]>("list_shells")
+    .then((extra) => [...BASE_SHELLS, ...extra])
+    .catch(() => BASE_SHELLS);
+  return detected;
+}
 
 export function spawnSession(opts: {
   shell: ShellKind;

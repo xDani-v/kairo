@@ -4,6 +4,8 @@ export const ACTIONS = [
   { id: "splitDown", label: "Dividir hacia abajo", default: "Ctrl+Shift+E" },
   { id: "closePane", label: "Cerrar panel", default: "Ctrl+Shift+W" },
   { id: "find", label: "Buscar en la salida", default: "Ctrl+Shift+F" },
+  { id: "prevBlock", label: "Comando anterior (saltar)", default: "Ctrl+Shift+ArrowUp" },
+  { id: "nextBlock", label: "Comando siguiente (saltar)", default: "Ctrl+Shift+ArrowDown" },
   { id: "copy", label: "Copiar", default: "Ctrl+Shift+C" },
   { id: "paste", label: "Pegar", default: "Ctrl+Shift+V" },
   { id: "palette", label: "Command Palette", default: "Ctrl+Shift+P" },

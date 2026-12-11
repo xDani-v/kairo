@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fill, validateValues, type CustomCommand } from "../lib/commands";
-import { killSession } from "../lib/pty";
+import { killSession, shellLabel } from "../lib/pty";
 import { runCommand, type RunHooks, type RunState, type StepStatus } from "../lib/runner";
 
 const ICON: Record<StepStatus, string> = {
@@ -51,7 +51,7 @@ export function RunDialog({ command, openTab, onClose }: Props) {
         <h2>{command.name}</h2>
         {command.description && <p className="hint">{command.description}</p>}
         <p className="hint">
-          {command.shell} · {fill(command.cwd, values) || "directorio inicial por defecto"}
+          {shellLabel(command.shell)} · {fill(command.cwd, values) || "directorio inicial por defecto"}
         </p>
 
         {run === null && command.params.map((p) => (

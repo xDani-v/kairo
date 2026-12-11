@@ -4,18 +4,32 @@ Terminal moderna y liviana para Windows. Tauri 2 (Rust) + React/TypeScript + xte
 
 Requisitos completos: [instrucciones.md](instrucciones.md).
 
-## Estado (Etapa 4)
+## Estado (Etapa 5)
 
-Implementado: pestañas, PowerShell / CMD / WSL sobre ConPTY, paneles divididos, búsqueda, Command Palette, configuración, copiar/pegar, Custom Commands, indicadores de directorio y estado, historial de comandos, atajos personalizables, pruebas de rendimiento.
-Pendiente: IA opcional (las instrucciones la reservan para versiones futuras), selector de archivos para importar/exportar, árbol anidado de paneles.
+Implementado: pestañas (renombrables y reordenables), paneles anidados, perfiles de shell (PowerShell, PowerShell 7, CMD, Git Bash, WSL y cada distro), búsqueda, Command Palette, temas, zoom, enlaces clicables, saltos entre comandos, restauración de sesión, avisos de comandos largos, Custom Commands, historial de sesiones, indicadores de directorio/estado, atajos personalizables y pruebas de rendimiento.
+Pendiente: IA opcional (reservada para versiones futuras), selector de archivos para importar/exportar, redimensionar paneles arrastrando, colapsar la salida de un comando (xterm no permite ocultar líneas del búfer).
 
-Los workflows de las etapas 1–3 ya compilaron correctamente en GitHub Actions; la Etapa 4 está pendiente de su primer build.
+Los workflows de las etapas 1–4 compilaron correctamente en GitHub Actions; la Etapa 5 está pendiente de su primer build.
+
+## Novedades de la Etapa 5
+
+- **Pestañas:** doble clic para renombrar; arrastrar para reordenar.
+- **Paneles anidados:** `Ctrl+Shift+D / E` dividen el panel activo en cualquier dirección y profundidad (hasta 16 paneles). El panel nuevo abre en el directorio del que se dividió. Reparto a partes iguales (sin redimensionar arrastrando).
+- **Restaurar sesión:** al abrir, vuelven las pestañas, paneles, títulos y directorios (si un directorio ya no existe se abre en el de por defecto). Los procesos no se restauran. Desactivable en Configuración.
+- **Zoom:** `Ctrl +`, `Ctrl −`, `Ctrl 0` y `Ctrl+rueda`.
+- **Temas:** Kairo, Dracula, Tokyo Night, Solarized Dark y Claro, más ajuste de fondo, texto, cursor y selección. Colorea también la interfaz.
+- **Enlaces:** `Ctrl+clic` en una URL http(s) la abre en el navegador; en una ruta de Windows (sin espacios) la *muestra* en el Explorador. Nunca se ejecuta nada desde la salida.
+- **Explorador / VS Code:** en una sesión del historial y en la Command Palette («Abrir directorio actual en…»). VS Code requiere `code` en el PATH.
+- **Avisos:** notificación de Windows al terminar un comando que tardó al menos N segundos (30 por defecto, 0 = nunca) cuando Kairo o esa pestaña no están en primer plano. Solo en shells con integración (PowerShell, CMD, Git Bash).
+- **Saltar entre comandos:** `Ctrl+Shift+↑ / ↓` van al comando anterior/siguiente (editables).
+- **Perfiles:** PowerShell 7, Git Bash y cada distro de WSL se detectan al abrir el menú «+» y aparecen también en el editor de comandos. Git Bash tiene directorio y estado; WSL no.
 
 ## Indicadores e historial (integración de shell)
 
 Kairo lee secuencias OSC que el shell emite en cada prompt: directorio actual (OSC 9;9), prompt listo (133;A) y último comando (133;E).
 - **PowerShell**: se envuelve la función `prompt` existente (no se reemplaza; el perfil del usuario se respeta). Da directorio, estado e historial de sesiones.
 - **CMD**: se antepone la secuencia a la variable `PROMPT`. Da directorio y estado, pero no historial.
+- **Git Bash**: `PROMPT_COMMAND` con directorio y estado (sin historial).
 - **WSL**: sin integración; la barra de estado solo muestra el shell.
 
 Estado «ejecutando» = desde Enter hasta el siguiente prompt. 
@@ -62,6 +76,7 @@ Atajos por defecto (todos editables en Configuración; deben llevar Alt o Ctrl+S
 | Ctrl+Shift+D / E | Dividir a la derecha / hacia abajo |
 | Ctrl+Shift+W | Cerrar panel (o pestaña si es el último) |
 | Ctrl+Shift+F | Buscar en la salida |
+| Ctrl+Shift+↑ / ↓ | Comando anterior / siguiente |
 | Ctrl+Shift+C / V | Copiar / pegar |
 | Ctrl+Shift+P | Command Palette |
 | Ctrl+Shift+B | Barra lateral de comandos |
